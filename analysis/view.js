@@ -1,0 +1,174 @@
+import { CONFIG } from "../core/config.js";
+
+export function mountVideoColumn(container) {
+  container.innerHTML = `
+    <div class="panel-card video-card">
+      <div class="url-bar">
+        <input
+          id="yt-url-input"
+          type="text"
+          placeholder="Paste YouTube URL or video ID..."
+          aria-label="YouTube URL"
+        >
+        <button id="load-video-btn" type="button">Load</button>
+      </div>
+
+      <select id="yt-history" class="history-select" aria-label="Recent videos"></select>
+
+      <div class="video-panel">
+        <div id="video-container" class="video-container">
+          <iframe
+            id="yt-player"
+            src="${CONFIG.youtubeEmbedUrl}"
+            title="YouTube Video"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+          ></iframe>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-card controls-card">
+      <div class="section-header">
+        <h2>Controls</h2>
+      </div>
+      <div class="controls">
+        <button id="start-btn" type="button">Start</button>
+        <button id="pause-btn" type="button" disabled>Pause</button>
+        <button id="stop-btn" type="button" disabled>Stop</button>
+      </div>
+      <div class="trim-section">
+        <div class="trim-header">
+          <span id="trim-label" class="trim-label">0.0s – Full</span>
+          <label class="toggle-label">
+            <input id="trim-loop" type="checkbox">
+            Loop
+          </label>
+        </div>
+        <div class="dual-range">
+          <div class="dual-range-track"></div>
+          <div id="trim-fill" class="dual-range-fill"></div>
+          <input id="trim-start" type="range" min="0" max="60" step="0.5" value="0" aria-label="Start time">
+          <input id="trim-end" type="range" min="0" max="60" step="0.5" value="60" aria-label="End time">
+        </div>
+      </div>
+      <p id="status" class="status-text">Ready. Click "Start" and select this tab.</p>
+    </div>
+
+    <video id="capture-video" autoplay playsinline muted></video>
+  `;
+
+  return {
+    urlInput: container.querySelector("#yt-url-input"),
+    loadVideoBtn: container.querySelector("#load-video-btn"),
+    historySelect: container.querySelector("#yt-history"),
+    startBtn: container.querySelector("#start-btn"),
+    pauseBtn: container.querySelector("#pause-btn"),
+    stopBtn: container.querySelector("#stop-btn"),
+    trimStart: container.querySelector("#trim-start"),
+    trimEnd: container.querySelector("#trim-end"),
+    trimFill: container.querySelector("#trim-fill"),
+    trimLabel: container.querySelector("#trim-label"),
+    trimLoop: container.querySelector("#trim-loop"),
+    statusEl: container.querySelector("#status"),
+    videoContainer: container.querySelector("#video-container"),
+    ytPlayer: container.querySelector("#yt-player"),
+    captureVideo: container.querySelector("#capture-video")
+  };
+}
+
+export function mountPose2DView(container) {
+  container.innerHTML = `
+    <div class="panel-card">
+      <div class="section-header">
+        <h2>Live 2D Pose (click joints to toggle tracking)</h2>
+      </div>
+      <div id="canvas-container" class="canvas-container">
+        <canvas id="pose-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="panel-card options-card">
+      <div class="section-header">
+        <h2>Overlay Options</h2>
+      </div>
+      <div class="pose-options">
+        <label class="toggle-label">
+          <input id="trails-toggle" type="checkbox" checked>
+          Show Trails
+        </label>
+
+        <span class="options-divider"></span>
+
+        <label class="toggle-label">
+          <input id="angles-toggle" type="checkbox">
+          Show Angles
+        </label>
+
+        <div id="angle-groups" class="angle-groups is-disabled">
+          <label class="toggle-label">
+            <input type="checkbox" data-angle-group="elbows" checked disabled>
+            Elbows
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" data-angle-group="shoulders" checked disabled>
+            Shoulders
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" data-angle-group="hips" checked disabled>
+            Hips
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" data-angle-group="knees" checked disabled>
+            Knees
+          </label>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return {
+    canvasContainer: container.querySelector("#canvas-container"),
+    canvas: container.querySelector("#pose-canvas"),
+    trailsToggle: container.querySelector("#trails-toggle"),
+    anglesToggle: container.querySelector("#angles-toggle"),
+    angleGroupsEl: container.querySelector("#angle-groups"),
+    angleGroupInputs: [...container.querySelectorAll("[data-angle-group]")]
+  };
+}
+
+export function mountPose3DView(container) {
+  container.innerHTML = `
+    <div class="viewers-grid">
+      <div class="viewer-card">
+        <div class="section-header">
+          <h2>3D Skeleton (Canvas 2D)</h2>
+          <div class="section-actions">
+            <button id="reset-canvas-3d-btn" type="button">Reset View</button>
+          </div>
+        </div>
+        <div class="viewer-box">
+          <canvas id="pose-3d-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="viewer-card">
+        <div class="section-header">
+          <h2>3D Skeleton (Three.js)</h2>
+          <div class="section-actions">
+            <button id="reset-three-3d-btn" type="button">Reset View</button>
+          </div>
+        </div>
+        <div id="pose-3d-three" class="viewer-box"></div>
+      </div>
+    </div>
+  `;
+
+  return {
+    canvas3D: container.querySelector("#pose-3d-canvas"),
+    three3D: container.querySelector("#pose-3d-three"),
+    resetCanvas3DBtn: container.querySelector("#reset-canvas-3d-btn"),
+    resetThree3DBtn: container.querySelector("#reset-three-3d-btn")
+  };
+}
