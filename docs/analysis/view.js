@@ -7,13 +7,17 @@ export function mountVideoColumn(container) {
         <input
           id="yt-url-input"
           type="text"
-          placeholder="Paste YouTube or Instagram URL..."
+          placeholder="YouTube, Instagram, or GitHub .mp4 URL..."
           aria-label="Video URL"
         >
         <button id="load-video-btn" type="button">Load</button>
       </div>
 
-      <select id="yt-history" class="history-select" aria-label="Recent videos"></select>
+      <div class="source-row">
+        <select id="yt-history" class="history-select" aria-label="Example videos"></select>
+        <button id="local-video-btn" class="local-btn" type="button">Select</button>
+        <input id="local-video-input" type="file" accept="video/*" hidden>
+      </div>
 
       <div class="video-panel">
         <div id="video-container" class="video-container">
@@ -25,6 +29,7 @@ export function mountVideoColumn(container) {
             referrerpolicy="strict-origin-when-cross-origin"
             allowfullscreen
           ></iframe>
+          <video id="local-player" class="local-player is-hidden" crossorigin="anonymous" playsinline muted controls></video>
         </div>
       </div>
     </div>
@@ -63,6 +68,9 @@ export function mountVideoColumn(container) {
     urlInput: container.querySelector("#yt-url-input"),
     loadVideoBtn: container.querySelector("#load-video-btn"),
     historySelect: container.querySelector("#yt-history"),
+    localVideoBtn: container.querySelector("#local-video-btn"),
+    localVideoInput: container.querySelector("#local-video-input"),
+    localPlayer: container.querySelector("#local-player"),
     startBtn: container.querySelector("#start-btn"),
     pauseBtn: container.querySelector("#pause-btn"),
     stopBtn: container.querySelector("#stop-btn"),

@@ -72,18 +72,42 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     }
   );
 
+  const supportsTabCapture = Boolean(navigator.mediaDevices?.getDisplayMedia);
+
   const state = {
     landmarker: null,
     stream: null,
     rafId: null,
+    running: false,
     lastVideoTime: -1,
     lastTimestampMs: 0,
     currentLandmarks: null,
     currentWorldLandmarks: null,
     lastSpeeds: new Map(),
     provider: "youtube",
+    localObjectUrl: null,
     isPaused: false
   };
+
+  function isNativeVideo(provider = state.provider) {
+    return provider === "local" || provider === "direct";
+  }
+
+  function getActiveVideo() {
+    return isNativeVideo() ? videoUI.localPlayer : videoUI.captureVideo;
+  }
+
+  function syncStartAvailability(updateMessage = false) {
+    if (state.running) {
+      videoUI.startBtn.disabled = true;
+      return;
+    }
+    const unavailable = !isNativeVideo() && !supportsTabCapture;
+    videoUI.startBtn.disabled = unavailable;
+    if (unavailable && updateMessage) {
+      setStatus("Tab capture is unavailable on this browser. Select a local or GitHub video.");
+    }
+  }
 
   function setStatus(text) {
     videoUI.statusEl.textContent = text;
@@ -145,15 +169,31 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     refreshSelectionViews();
   }
 
-  function syncCanvasSize() {
-    const { videoWidth, videoHeight } = videoUI.captureVideo;
+  function syncCanvasSize(video) {
+    const { videoWidth, videoHeight } = video;
     if (pose2DUI.canvas.width !== videoWidth || pose2DUI.canvas.height !== videoHeight) {
       pose2DUI.canvas.width = videoWidth;
       pose2DUI.canvas.height = videoHeight;
     }
   }
 
-  function stop() {
+  function clearSessionData() {
+    state.lastVideoTime = -1;
+    state.currentLandmarks = null;
+    state.currentWorldLandmarks = null;
+    state.lastSpeeds.clear();
+    smoother.reset();
+    worldSmoother.reset();
+    speedTracker.clear();
+    overlayTrails.clear();
+    chart.clear(selected);
+    trajectoryPad.clear(selected);
+    refresh3DViewers();
+    landmarksUI.metricsBody.innerHTML =
+      '<tr><td colspan="8" class="metrics-empty">Start pose analysis to see live landmark metrics.</td></tr>';
+  }
+
+  function stop({ clearData = false } = {}) {
     if (state.rafId !== null) {
       cancelAnimationFrame(state.rafId);
       state.rafId = null;
@@ -165,27 +205,27 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     videoUI.captureVideo.srcObject = null;
     if (state.provider === "youtube") {
       sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+    } else if (isNativeVideo()) {
+      videoUI.localPlayer.pause();
     }
+    state.running = false;
     state.lastVideoTime = -1;
-    state.currentLandmarks = null;
-    state.currentWorldLandmarks = null;
-    state.lastSpeeds.clear();
     state.isPaused = false;
 
-    smoother.reset();
-    worldSmoother.reset();
-    speedTracker.clear();
-    overlayTrails.clear();
-    chart.clear(selected);
-    trajectoryPad.clear(selected);
-    refresh3DViewers();
-    tabs.setLocked(true, ANALYSIS_TABS);
+    if (clearData) {
+      clearSessionData();
+      tabs.setLocked(true, ANALYSIS_TABS);
+    }
 
-    videoUI.startBtn.disabled = false;
     videoUI.pauseBtn.disabled = true;
     videoUI.pauseBtn.textContent = "Pause";
     videoUI.stopBtn.disabled = true;
-    setStatus("Stopped.");
+    syncStartAvailability(false);
+    setStatus(
+      !isNativeVideo() && !supportsTabCapture
+        ? "Tab capture is unavailable on this browser. Select a local or GitHub video."
+        : "Stopped. Recorded data remains available in all tabs."
+    );
   }
 
   let lastLoopSeekMs = 0;
@@ -244,20 +284,26 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
 
   function applyProviderMode(provider) {
     state.provider = provider;
-    const isYouTube = provider === "youtube";
-    videoUI.trimSection.classList.toggle("is-disabled", !isYouTube);
-    videoUI.trimStart.disabled = !isYouTube;
-    videoUI.trimEnd.disabled = !isYouTube;
-    videoUI.trimLoop.disabled = !isYouTube;
-    if (!isYouTube) {
+    const native = isNativeVideo(provider);
+    const supportsTrim = provider === "youtube" || native;
+
+    videoUI.ytPlayer.classList.toggle("is-hidden", native);
+    videoUI.localPlayer.classList.toggle("is-hidden", !native);
+
+    videoUI.trimSection.classList.toggle("is-disabled", !supportsTrim);
+    videoUI.trimStart.disabled = !supportsTrim;
+    videoUI.trimEnd.disabled = !supportsTrim;
+    videoUI.trimLoop.disabled = !supportsTrim;
+    if (!supportsTrim) {
       videoUI.trimLabel.textContent = "Manual playback (Instagram)";
     } else {
       syncTrimUI();
     }
+    syncStartAvailability(true);
   }
 
   function setPaused(paused, statusText) {
-    if (!state.stream) return;
+    if (!state.running) return;
     state.isPaused = paused;
 
     if (state.isPaused) {
@@ -267,12 +313,16 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
       }
       if (state.provider === "youtube") {
         sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+      } else if (isNativeVideo()) {
+        videoUI.localPlayer.pause();
       }
       videoUI.pauseBtn.textContent = "Resume";
       setStatus(statusText ?? "Paused.");
     } else {
       if (state.provider === "youtube") {
         sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+      } else if (isNativeVideo()) {
+        videoUI.localPlayer.play();
       }
       videoUI.pauseBtn.textContent = "Pause";
       setStatus(statusText ?? "Running pose analysis...");
@@ -287,7 +337,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   const ytTimeSub = subscribeYouTubeTime(videoUI.ytPlayer, (currentTime, duration) => {
     if (state.provider !== "youtube") return;
     if (duration) updateTrimDuration(duration);
-    if (!state.stream || state.isPaused) return;
+    if (!state.running || state.isPaused) return;
     const { startSec, endSec } = getTrimRange();
     if (endSec === null || currentTime < endSec) return;
 
@@ -303,11 +353,24 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   });
 
   function renderLoop() {
-    if (!state.stream || !state.landmarker || state.isPaused) return;
+    if (!state.running || !state.landmarker || state.isPaused) return;
 
-    const video = videoUI.captureVideo;
+    const video = getActiveVideo();
+    if (isNativeVideo()) {
+      const { startSec, endSec } = getTrimRange();
+      if (endSec !== null && video.currentTime >= endSec) {
+        if (videoUI.trimLoop.checked) {
+          video.currentTime = startSec;
+          video.play();
+        } else {
+          setPaused(true, `Reached end (${endSec.toFixed(1)}s).`);
+          return;
+        }
+      }
+    }
+
     if (video.readyState >= 2 && video.videoWidth > 0) {
-      syncCanvasSize();
+      syncCanvasSize(video);
 
       if (video.currentTime !== state.lastVideoTime) {
         state.lastVideoTime = video.currentTime;
@@ -345,7 +408,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
           }
 
           refreshMetrics();
-          chart.record(state.currentLandmarks, selected, state.lastSpeeds);
+          chart.record(state.currentLandmarks, selected, state.lastSpeeds, now);
           trajectoryPad.record(state.currentLandmarks, selected, CONFIG.minVisibility);
           refresh3DViewers();
           setStatus(`Tracking pose (${visibleCount}/${state.currentLandmarks.length} visible landmarks).`);
@@ -356,6 +419,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
           smoother.reset();
           worldSmoother.reset();
           speedTracker.clear();
+          chart.recordGap(selected, now);
           refresh3DViewers();
           setStatus("Capturing — no pose detected.");
         }
@@ -366,6 +430,11 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   }
 
   async function start() {
+    if (!isNativeVideo() && !supportsTabCapture) {
+      syncStartAvailability(true);
+      return;
+    }
+
     videoUI.startBtn.disabled = true;
     try {
       if (!state.landmarker) {
@@ -373,20 +442,29 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
         state.landmarker = await createPoseLandmarker();
       }
 
-      setStatus("Select this browser tab to capture...");
-      state.stream = await captureTabStream(videoUI.videoContainer);
-      state.stream.getVideoTracks()[0].addEventListener("ended", stop);
-
-      videoUI.captureVideo.srcObject = state.stream;
-      await videoUI.captureVideo.play();
-
-      if (state.provider === "youtube") {
+      if (isNativeVideo()) {
+        clearSessionData();
         const { startSec } = getTrimRange();
-        ytTimeSub.handshake();
-        sendYouTubeCommand(videoUI.ytPlayer, "seekTo", [startSec, true]);
-        sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+        videoUI.localPlayer.currentTime = startSec;
+        await videoUI.localPlayer.play();
+      } else {
+        setStatus("Select this browser tab to capture...");
+        state.stream = await captureTabStream(videoUI.videoContainer);
+        state.stream.getVideoTracks()[0].addEventListener("ended", () => stop());
+
+        clearSessionData();
+        videoUI.captureVideo.srcObject = state.stream;
+        await videoUI.captureVideo.play();
+
+        if (state.provider === "youtube") {
+          const { startSec } = getTrimRange();
+          ytTimeSub.handshake();
+          sendYouTubeCommand(videoUI.ytPlayer, "seekTo", [startSec, true]);
+          sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+        }
       }
 
+      state.running = true;
       state.isPaused = false;
       videoUI.pauseBtn.disabled = false;
       videoUI.pauseBtn.textContent = "Pause";
@@ -462,7 +540,9 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   function renderExamples(activeId) {
     videoUI.historySelect.innerHTML = CONFIG.defaultVideos
       .map((item) => {
-        const tag = (item.provider ?? "youtube") === "instagram" ? "[IG]" : "[YT]";
+        const provider = item.provider ?? "youtube";
+        const tag =
+          provider === "instagram" ? "[IG]" : provider === "direct" ? "[GH]" : "[YT]";
         return `<option value="${item.url}"${item.id === activeId ? " selected" : ""}>${tag} ${item.id}</option>`;
       })
       .join("");
@@ -476,23 +556,82 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   function loadVideo(rawInput) {
     const parsed = parseVideoUrl(rawInput);
     if (!parsed) {
-      setStatus("Invalid YouTube or Instagram URL.");
+      setStatus("Invalid YouTube, Instagram, or GitHub video URL.");
       return;
     }
 
-    if (state.stream) stop();
+    stop({ clearData: true });
+    if (parsed.provider === "direct") {
+      if (state.localObjectUrl) {
+        URL.revokeObjectURL(state.localObjectUrl);
+        state.localObjectUrl = null;
+      }
+      videoUI.localPlayer.src = parsed.videoUrl;
+      resetTrimRange();
+      applyProviderMode("direct");
+      renderExamples(parsed.id);
+      videoUI.urlInput.value = parsed.url;
+      setStatus(`Loaded ${parsed.source === "github" ? "GitHub" : "direct"} video: ${parsed.id}. Click "Start".`);
+      return;
+    }
+
     videoUI.ytPlayer.src = parsed.embedUrl;
     applyAspect(parsed.isShort);
     resetTrimRange();
     applyProviderMode(parsed.provider);
     renderExamples(parsed.id);
     videoUI.urlInput.value = parsed.url;
-    setStatus(
-      parsed.provider === "instagram"
-        ? `Loaded Instagram ${parsed.id}. Click "Start", then Play inside the embed.`
-        : `Loaded YouTube ${parsed.id} (${parsed.isShort ? "9:16" : "16:9"}). Click "Start".`
-    );
+    if (supportsTabCapture) {
+      setStatus(
+        parsed.provider === "instagram"
+          ? `Loaded Instagram ${parsed.id}. Click "Start", then Play inside the embed.`
+          : `Loaded YouTube ${parsed.id} (${parsed.isShort ? "9:16" : "16:9"}). Click "Start".`
+      );
+    }
   }
+
+  function loadLocalVideo(file) {
+    if (!file) return;
+    stop({ clearData: true });
+    if (state.localObjectUrl) {
+      URL.revokeObjectURL(state.localObjectUrl);
+    }
+    state.localObjectUrl = URL.createObjectURL(file);
+    videoUI.localPlayer.src = state.localObjectUrl;
+    resetTrimRange();
+    applyProviderMode("local");
+    videoUI.urlInput.value = file.name;
+    setStatus(`Loaded local video: ${file.name}. Click "Start".`);
+  }
+
+  videoUI.localPlayer.addEventListener("loadedmetadata", () => {
+    const { videoWidth, videoHeight, duration } = videoUI.localPlayer;
+    if (videoWidth > 0 && videoHeight > 0) {
+      applyAspect(videoHeight >= videoWidth);
+    }
+    if (duration) updateTrimDuration(duration);
+  });
+
+  videoUI.localPlayer.addEventListener("ended", () => {
+    if (!state.running || !isNativeVideo()) return;
+    if (videoUI.trimLoop.checked) {
+      const { startSec } = getTrimRange();
+      videoUI.localPlayer.currentTime = startSec;
+      videoUI.localPlayer.play();
+    } else {
+      setPaused(true, "Video ended.");
+    }
+  });
+
+  videoUI.localVideoBtn.addEventListener("click", () => {
+    videoUI.localVideoInput.click();
+  });
+
+  videoUI.localVideoInput.addEventListener("change", (event) => {
+    const [file] = event.target.files ?? [];
+    if (file) loadLocalVideo(file);
+    event.target.value = "";
+  });
 
   videoUI.trimStart.addEventListener("input", () => {
     const startVal = Number(videoUI.trimStart.value);
@@ -522,7 +661,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
 
   videoUI.startBtn.addEventListener("click", start);
   videoUI.pauseBtn.addEventListener("click", togglePause);
-  videoUI.stopBtn.addEventListener("click", stop);
+  videoUI.stopBtn.addEventListener("click", () => stop());
 
   renderExamples(CONFIG.defaultVideos[0].id);
   applyProviderMode(CONFIG.defaultVideos[0].provider);

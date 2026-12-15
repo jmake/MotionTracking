@@ -1,6 +1,6 @@
 import { getLandmarkColor } from "../core/config.js";
 
-export function createSeriesBuffer(maxSamples = 120) {
+export function createSeriesBuffer() {
   const series = new Map();
 
   return {
@@ -10,8 +10,8 @@ export function createSeriesBuffer(maxSamples = 120) {
         list = [];
         series.set(id, list);
       }
+      if (sample.gap && list[list.length - 1]?.gap) return;
       list.push(sample);
-      if (list.length > maxSamples) list.shift();
     },
     get(id) {
       return series.get(id) ?? [];
@@ -34,6 +34,7 @@ export function getMetricRange(metric, buffer, selectedIds) {
   let max = -Infinity;
   for (const id of selectedIds) {
     for (const sample of buffer.get(id)) {
+      if (sample.gap) continue;
       const v = sample[metric];
       if (v < min) min = v;
       if (v > max) max = v;
@@ -54,13 +55,14 @@ export function getMetricRange(metric, buffer, selectedIds) {
   return { min: min - span * 0.1, max: max + span * 0.1 };
 }
 
-export function drawChartGrid(ctx, width, height, pad, minVal, maxVal) {
+export function drawChartGrid(ctx, width, height, pad, minVal, maxVal, maxTimeSec) {
   ctx.fillStyle = "#111827";
   ctx.fillRect(0, 0, width, height);
 
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const steps = 4;
+  const ySteps = 4;
+  const xSteps = 4;
 
   ctx.strokeStyle = "#1f2937";
   ctx.lineWidth = 1;
@@ -69,8 +71,8 @@ export function drawChartGrid(ctx, width, height, pad, minVal, maxVal) {
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
-  for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
+  for (let i = 0; i <= ySteps; i += 1) {
+    const t = i / ySteps;
     const y = pad.top + t * plotH;
     const val = maxVal - t * (maxVal - minVal);
 
@@ -81,28 +83,55 @@ export function drawChartGrid(ctx, width, height, pad, minVal, maxVal) {
 
     ctx.fillText(val.toFixed(2), pad.left - 8, y);
   }
+
+  const timeSpan = Math.max(1, maxTimeSec);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+
+  for (let i = 0; i <= xSteps; i += 1) {
+    const ratio = i / xSteps;
+    const x = pad.left + ratio * plotW;
+    const sec = ratio * timeSpan;
+
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, pad.top + plotH);
+    ctx.stroke();
+
+    ctx.fillText(`${sec.toFixed(1)}s`, x, pad.top + plotH + 6);
+  }
 }
 
-export function drawSeries(ctx, samples, metric, maxSamples, width, height, pad, minVal, maxVal, color) {
+export function drawSeries(ctx, samples, metric, maxTimeSec, width, height, pad, minVal, maxVal, color) {
   if (samples.length < 2) return;
 
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const range = maxVal - minVal || 1;
-  const startX = pad.left + ((maxSamples - samples.length) / (maxSamples - 1)) * plotW;
-  const stepX = plotW / (maxSamples - 1);
+  const timeSpan = Math.max(1, maxTimeSec);
 
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.beginPath();
 
-  samples.forEach((sample, i) => {
-    const x = startX + i * stepX;
+  let drawing = false;
+  for (const sample of samples) {
+    if (sample.gap) {
+      drawing = false;
+      continue;
+    }
+
+    const x = pad.left + (sample.t / timeSpan) * plotW;
     const normalized = (sample[metric] - minVal) / range;
     const y = pad.top + (1 - normalized) * plotH;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
+
+    if (!drawing) {
+      ctx.moveTo(x, y);
+      drawing = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
 
   ctx.stroke();
 }
@@ -127,14 +156,13 @@ export function drawLegend(ctx, selectedIds, landmarkNames, pad, width) {
   }
 }
 
-export function createLandmarkChart(
-  canvas,
-  { landmarkNames, maxSamples = 120, initialMetric = "magnitude" }
-) {
+export function createLandmarkChart(canvas, { landmarkNames, initialMetric = "magnitude" }) {
   const ctx = canvas.getContext("2d");
-  const buffer = createSeriesBuffer(maxSamples);
-  const pad = { top: 28, right: 14, bottom: 16, left: 46 };
+  const buffer = createSeriesBuffer();
+  const pad = { top: 28, right: 16, bottom: 24, left: 46 };
   let metric = initialMetric;
+  let sessionStartMs = null;
+  let maxTimeSec = 0;
 
   function syncSize() {
     const dpr = window.devicePixelRatio || 1;
@@ -154,7 +182,7 @@ export function createLandmarkChart(
     const selectedIds = [...selectedSet].sort((a, b) => a - b);
     const { min, max } = getMetricRange(metric, buffer, selectedIds);
 
-    drawChartGrid(ctx, w, h, pad, min, max);
+    drawChartGrid(ctx, w, h, pad, min, max, maxTimeSec);
     drawLegend(ctx, selectedIds, landmarkNames, pad, w);
 
     for (const id of selectedIds) {
@@ -162,7 +190,7 @@ export function createLandmarkChart(
         ctx,
         buffer.get(id),
         metric,
-        maxSamples,
+        maxTimeSec,
         w,
         h,
         pad,
@@ -174,12 +202,17 @@ export function createLandmarkChart(
   }
 
   return {
-    record(landmarks, selectedSet, speeds) {
+    record(landmarks, selectedSet, speeds, nowMs = performance.now()) {
+      if (sessionStartMs === null) sessionStartMs = nowMs;
+      const t = Math.max(0, (nowMs - sessionStartMs) / 1000);
+      if (t > maxTimeSec) maxTimeSec = t;
+
       buffer.prune(selectedSet);
       for (const id of selectedSet) {
         const lm = landmarks[id];
         if (!lm) continue;
         buffer.push(id, {
+          t,
           x: lm.x,
           y: lm.y,
           z: lm.z,
@@ -189,6 +222,13 @@ export function createLandmarkChart(
       }
       render(selectedSet);
     },
+    recordGap(selectedSet, nowMs = performance.now()) {
+      if (sessionStartMs === null) return;
+      const t = Math.max(0, (nowMs - sessionStartMs) / 1000);
+      for (const id of selectedSet) {
+        buffer.push(id, { t, gap: true });
+      }
+    },
     render,
     setMetric(nextMetric, selectedSet) {
       metric = nextMetric;
@@ -196,6 +236,8 @@ export function createLandmarkChart(
     },
     clear(selectedSet) {
       buffer.clear();
+      sessionStartMs = null;
+      maxTimeSec = 0;
       render(selectedSet);
     }
   };
