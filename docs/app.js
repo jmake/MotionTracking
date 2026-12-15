@@ -375,6 +375,9 @@ export function initApp({
     videoUI.trimStart.disabled = !supportsTrim;
     videoUI.trimEnd.disabled = !supportsTrim;
     videoUI.trimLoop.disabled = !supportsTrim;
+    videoUI.trimStepBtns.forEach((btn) => {
+      btn.disabled = !supportsTrim;
+    });
     if (!supportsTrim) {
       videoUI.trimLabel.textContent = "Manual playback (Instagram)";
     } else {
@@ -765,6 +768,25 @@ export function initApp({
       videoUI.trimEnd.value = String(Math.min(Number(videoUI.trimEnd.max), startVal + 0.5));
     }
     syncTrimUI();
+  });
+
+  videoUI.trimStepBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.trimStep;
+      const delta = Number(btn.dataset.delta);
+      const maxVal = Number(videoUI.trimEnd.max) || videoDuration;
+      const startVal = Number(videoUI.trimStart.value);
+      const endVal = Number(videoUI.trimEnd.value);
+
+      if (target === "start") {
+        const next = Math.max(0, Math.min(endVal - 0.5, startVal + delta));
+        videoUI.trimStart.value = String(next);
+      } else {
+        const next = Math.min(maxVal, Math.max(startVal + 0.5, endVal + delta));
+        videoUI.trimEnd.value = String(next);
+      }
+      syncTrimUI();
+    });
   });
 
   videoUI.loadVideoBtn.addEventListener("click", () => loadVideo(videoUI.urlInput.value));

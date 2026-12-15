@@ -52,6 +52,7 @@ export function mountVideoColumn(container) {
               <label id="speed-control" class="speed-control is-hidden">
                 Speed
                 <select id="playback-speed" aria-label="Playback speed">
+                  <option value="0.1">0.1x</option>
                   <option value="0.25">0.25x</option>
                   <option value="0.5">0.5x</option>
                   <option value="0.75">0.75x</option>
@@ -71,6 +72,18 @@ export function mountVideoColumn(container) {
             <div id="trim-fill" class="dual-range-fill"></div>
             <input id="trim-start" type="range" min="0" max="60" step="0.5" value="0" aria-label="Start time">
             <input id="trim-end" type="range" min="0" max="60" step="0.5" value="60" aria-label="End time">
+          </div>
+          <div class="trim-steppers">
+            <div class="trim-stepper-group">
+              <span>Start</span>
+              <button type="button" class="step-btn" data-trim-step="start" data-delta="-0.5" aria-label="Decrease start">−</button>
+              <button type="button" class="step-btn" data-trim-step="start" data-delta="0.5" aria-label="Increase start">+</button>
+            </div>
+            <div class="trim-stepper-group">
+              <span>End</span>
+              <button type="button" class="step-btn" data-trim-step="end" data-delta="-0.5" aria-label="Decrease end">−</button>
+              <button type="button" class="step-btn" data-trim-step="end" data-delta="0.5" aria-label="Increase end">+</button>
+            </div>
           </div>
         </div>
         <p id="status" class="status-text">Ready. Click "Start" and select this tab.</p>
@@ -97,6 +110,7 @@ export function mountVideoColumn(container) {
     trimFill: container.querySelector("#trim-fill"),
     trimLabel: container.querySelector("#trim-label"),
     trimLoop: container.querySelector("#trim-loop"),
+    trimStepBtns: [...container.querySelectorAll("[data-trim-step]")],
     speedControl: container.querySelector("#speed-control"),
     playbackSpeed: container.querySelector("#playback-speed"),
     statusEl: container.querySelector("#status"),
