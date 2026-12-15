@@ -20,7 +20,7 @@ export const CONFIG = {
   ],
   smoothingAlpha: 0.6,
   minVisibility: 0.5,
-  defaultSelected: [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28],
+  defaultSelected: [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28],
   landmarkPairs: {
     shoulders: [11, 12],
     elbows: [13, 14],

@@ -106,8 +106,52 @@ export function parseInstagramUrl(input) {
   };
 }
 
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogg)$/i;
+
+export function parseDirectVideoUrl(input) {
+  const raw = (input ?? "").trim();
+  if (!raw) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(raw.startsWith("http") ? raw : `https://${raw}`);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.replace(/^www\./, "");
+  const parts = parsed.pathname.split("/").filter(Boolean);
+
+  if (host === "github.com" && parts.length >= 5 && parts[2] === "blob") {
+    const filePath = parts.slice(3).join("/");
+    if (!VIDEO_EXT_RE.test(filePath)) return null;
+    const videoUrl = `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${filePath}`;
+    return {
+      provider: "direct",
+      source: "github",
+      id: decodeURIComponent(parts[parts.length - 1]),
+      isShort: true,
+      url: raw,
+      videoUrl
+    };
+  }
+
+  if (VIDEO_EXT_RE.test(parsed.pathname)) {
+    return {
+      provider: "direct",
+      source: host === "raw.githubusercontent.com" ? "github" : "direct",
+      id: decodeURIComponent(parts[parts.length - 1] || "video"),
+      isShort: true,
+      url: raw,
+      videoUrl: parsed.href
+    };
+  }
+
+  return null;
+}
+
 export function parseVideoUrl(input) {
-  return parseYouTubeUrl(input) ?? parseInstagramUrl(input);
+  return parseYouTubeUrl(input) ?? parseInstagramUrl(input) ?? parseDirectVideoUrl(input);
 }
 
 export async function captureTabStream(cropElement, frameRate = 30) {

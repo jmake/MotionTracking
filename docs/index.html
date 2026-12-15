@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>By SpicyTech</title>
+  <title>Simple Vanilla HTML — MediaPipe Pose</title>
   <link rel="stylesheet" href="./styles.css">
   <script type="importmap">
     {
@@ -15,26 +15,32 @@
   </script>
 </head>
 <body>
-  <header>
-    <h1>SpicyTech Motion Traking Analsys</h1>
+  <header class="app-header">
+    <h1>MediaPipe Pose</h1>
+
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" type="button" role="tab" data-tab="pose-2d">1. Live Pose (2D)</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="landmarks" disabled>2. Time-Series</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="pad-2d" disabled>3. 2D Pad</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="pose-3d" disabled>4. 3D Skeleton</button>
+    </nav>
+
+    <button id="toggle-landmarks-btn" class="header-toggle-btn" type="button" aria-expanded="false">
+      Landmarks
+    </button>
   </header>
 
-  <main class="workspace">
+  <main id="workspace" class="workspace sidebar-collapsed">
     <aside id="video-column" class="video-column"></aside>
 
     <section class="tabs-column">
-      <nav class="tab-bar" role="tablist">
-        <button class="tab-btn active" type="button" role="tab" data-tab="pose-2d">1. Live Pose (2D)</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="landmarks" disabled>2. Landmarks &amp; Chart</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="pad-2d" disabled>3. 2D Pad</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="pose-3d" disabled>4. 3D Skeleton</button>
-      </nav>
-
       <div id="tab-pose-2d" class="tab-panel active" data-tab-panel="pose-2d"></div>
       <div id="tab-landmarks" class="tab-panel" data-tab-panel="landmarks"></div>
       <div id="tab-pad-2d" class="tab-panel" data-tab-panel="pad-2d"></div>
       <div id="tab-pose-3d" class="tab-panel" data-tab-panel="pose-3d"></div>
     </section>
+
+    <aside id="global-landmarks-root" class="landmarks-sidebar"></aside>
   </main>
 
   <script type="module" src="./app.js"></script>
