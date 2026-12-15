@@ -1,4 +1,5 @@
 import {
+  VITPOSE_MODELS,
   createViTPoseEngine,
   computeBoxFromPose,
   drawViTPose
@@ -33,6 +34,7 @@ const EXAMPLE_VIDEOS = [
 ];
 
 const el = {
+  modelSelect: document.getElementById("model-select"),
   exampleSelect: document.getElementById("example-select"),
   fileInput: document.getElementById("file-input"),
   urlInput: document.getElementById("url-input"),
@@ -55,6 +57,7 @@ const workCtx = workCanvas.getContext("2d");
 
 const state = {
   engine: null,
+  loadedModelId: null,
   loading: false,
   busy: false,
   running: false,
@@ -67,20 +70,23 @@ function setStatus(text) {
 }
 
 async function ensureEngine() {
-  if (state.engine) return state.engine;
+  const targetModelId = el.modelSelect.value;
+  if (state.engine && state.loadedModelId === targetModelId) return state.engine;
   if (state.loading) return null;
 
   state.loading = true;
-  setStatus("Downloading ViTPose ONNX model (first load ~80-150 MB)...");
+  setStatus(`Downloading ${targetModelId}...`);
   try {
     state.engine = await createViTPoseEngine({
+      modelId: targetModelId,
       onProgress(info) {
         if (info.status === "progress" && Number.isFinite(info.progress)) {
           setStatus(`Loading ${info.file ?? "model"}: ${info.progress.toFixed(0)}%`);
         }
       }
     });
-    setStatus(`ViTPose ready (${state.engine.device.toUpperCase()}).`);
+    state.loadedModelId = targetModelId;
+    setStatus(`Ready: ${targetModelId} (${state.engine.device.toUpperCase()}).`);
     return state.engine;
   } catch (err) {
     setStatus(`Load error: ${err.message}`);
@@ -214,6 +220,18 @@ el.video.addEventListener("loadeddata", () => {
 });
 
 el.video.addEventListener("ended", () => setPlaying(false));
+
+el.modelSelect.innerHTML = VITPOSE_MODELS.map(
+  (m, idx) => `<option value="${m.id}"${idx === 0 ? " selected" : ""}>${m.label}</option>`
+).join("");
+
+el.modelSelect.addEventListener("change", () => {
+  setPlaying(false);
+  state.engine = null;
+  state.loadedModelId = null;
+  state.activeBox = null;
+  setStatus(`Selected ${el.modelSelect.value}. Click Play or Step +1 Frame to load.`);
+});
 
 el.exampleSelect.innerHTML = EXAMPLE_VIDEOS.map(
   (item, idx) => `<option value="${item.url}"${idx === 0 ? " selected" : ""}>${item.label}</option>`

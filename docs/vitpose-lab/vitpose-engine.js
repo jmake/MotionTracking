@@ -2,12 +2,20 @@ import {
   env,
   AutoModel,
   AutoImageProcessor,
-  RawImage
+  RawImage,
+  Tensor
 } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
 
 env.allowLocalModels = false;
 
-export const MODEL_ID = "onnx-community/vitpose-base-simple";
+export const VITPOSE_MODELS = [
+  { id: "onnx-community/vitpose-base-simple", label: "ViTPose Base Simple (~86M)", plus: false },
+  { id: "onnx-community/vitpose-plus-small-ONNX", label: "ViTPose++ Small (~24M)", plus: true },
+  { id: "onnx-community/vitpose-plus-base-ONNX", label: "ViTPose++ Base (~86M)", plus: true },
+  { id: "onnx-community/vitpose-plus-huge-ONNX", label: "ViTPose++ Huge (~600M)", plus: true }
+];
+
+export const MODEL_ID = VITPOSE_MODELS[0].id;
 
 export const COCO_KEYPOINTS = [
   "Nose", "L Eye", "R Eye", "L Ear", "R Ear",
@@ -110,16 +118,18 @@ function drawRotatedCrop(sourceCanvas, box, angle, targetCanvas, targetCtx) {
   targetCtx.restore();
 }
 
-export async function createViTPoseEngine({ onProgress } = {}) {
+export async function createViTPoseEngine({ modelId = MODEL_ID, onProgress } = {}) {
   const hasWebGPU = typeof navigator !== "undefined" && Boolean(navigator.gpu);
   const device = hasWebGPU ? "webgpu" : "wasm";
+  const isPlus = modelId.includes("vitpose-plus");
 
-  const processor = await AutoImageProcessor.from_pretrained(MODEL_ID);
-  const model = await AutoModel.from_pretrained(MODEL_ID, {
+  const processor = await AutoImageProcessor.from_pretrained(modelId);
+  const model = await AutoModel.from_pretrained(modelId, {
     device,
     progress_callback: onProgress
   });
 
+  const datasetIndex = isPlus ? new Tensor("int64", BigInt64Array.from([0n]), [1]) : null;
   const rotCanvas = document.createElement("canvas");
   const rotCtx = rotCanvas.getContext("2d");
   let lastAngle = 0;
@@ -128,7 +138,8 @@ export async function createViTPoseEngine({ onProgress } = {}) {
     drawRotatedCrop(canvas, box, angle, rotCanvas, rotCtx);
     const image = RawImage.fromCanvas(rotCanvas);
     const inputs = await processor(image);
-    const outputs = await model(inputs);
+    const modelInputs = datasetIndex ? { ...inputs, dataset_index: datasetIndex } : inputs;
+    const outputs = await model(modelInputs);
     if (!outputs?.heatmaps) return null;
     return decodeHeatmaps(outputs.heatmaps, box, angle);
   }
