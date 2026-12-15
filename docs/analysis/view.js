@@ -7,8 +7,8 @@ export function mountVideoColumn(container) {
         <input
           id="yt-url-input"
           type="text"
-          placeholder="Paste YouTube URL or video ID..."
-          aria-label="YouTube URL"
+          placeholder="Paste YouTube or Instagram URL..."
+          aria-label="Video URL"
         >
         <button id="load-video-btn" type="button">Load</button>
       </div>
@@ -38,7 +38,7 @@ export function mountVideoColumn(container) {
         <button id="pause-btn" type="button" disabled>Pause</button>
         <button id="stop-btn" type="button" disabled>Stop</button>
       </div>
-      <div class="trim-section">
+      <div id="trim-section" class="trim-section">
         <div class="trim-header">
           <span id="trim-label" class="trim-label">0.0s – Full</span>
           <label class="toggle-label">
@@ -66,6 +66,7 @@ export function mountVideoColumn(container) {
     startBtn: container.querySelector("#start-btn"),
     pauseBtn: container.querySelector("#pause-btn"),
     stopBtn: container.querySelector("#stop-btn"),
+    trimSection: container.querySelector("#trim-section"),
     trimStart: container.querySelector("#trim-start"),
     trimEnd: container.querySelector("#trim-end"),
     trimFill: container.querySelector("#trim-fill"),
@@ -94,35 +95,64 @@ export function mountPose2DView(container) {
         <h2>Overlay Options</h2>
       </div>
       <div class="pose-options">
-        <label class="toggle-label">
-          <input id="trails-toggle" type="checkbox" checked>
-          Show Trails
-        </label>
+        <div class="option-row">
+          <label class="toggle-label">
+            <input id="trails-toggle" type="checkbox" checked>
+            Trails
+          </label>
 
-        <span class="options-divider"></span>
+          <div id="trail-groups" class="angle-groups">
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="shoulders" checked>
+              Shoulders
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="elbows" checked>
+              Elbows
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="wrists" checked>
+              Wrists
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="hips" checked>
+              Hips
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="knees" checked>
+              Knees
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-trail-pair="ankles" checked>
+              Ankles
+            </label>
+          </div>
+        </div>
 
-        <label class="toggle-label">
-          <input id="angles-toggle" type="checkbox">
-          Show Angles
-        </label>
+        <div class="option-row">
+          <label class="toggle-label">
+            <input id="angles-toggle" type="checkbox" checked>
+            Angles
+          </label>
 
-        <div id="angle-groups" class="angle-groups is-disabled">
-          <label class="toggle-label">
-            <input type="checkbox" data-angle-group="elbows" checked disabled>
-            Elbows
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" data-angle-group="shoulders" checked disabled>
-            Shoulders
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" data-angle-group="hips" checked disabled>
-            Hips
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" data-angle-group="knees" checked disabled>
-            Knees
-          </label>
+          <div id="angle-groups" class="angle-groups">
+            <label class="toggle-label">
+              <input type="checkbox" data-angle-group="elbows" checked>
+              Elbows
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-angle-group="shoulders" checked>
+              Shoulders
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-angle-group="hips" checked>
+              Hips
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" data-angle-group="knees" checked>
+              Knees
+            </label>
+          </div>
         </div>
       </div>
     </div>
@@ -132,6 +162,8 @@ export function mountPose2DView(container) {
     canvasContainer: container.querySelector("#canvas-container"),
     canvas: container.querySelector("#pose-canvas"),
     trailsToggle: container.querySelector("#trails-toggle"),
+    trailGroupsEl: container.querySelector("#trail-groups"),
+    trailPairInputs: [...container.querySelectorAll("[data-trail-pair]")],
     anglesToggle: container.querySelector("#angles-toggle"),
     angleGroupsEl: container.querySelector("#angle-groups"),
     angleGroupInputs: [...container.querySelectorAll("[data-angle-group]")]

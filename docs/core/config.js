@@ -9,10 +9,26 @@ export const CONFIG = {
   modelUrl:
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
   youtubeEmbedUrl:
-    "https://www.youtube.com/embed/y2pAyQlTqBY?mute=1&enablejsapi=1",
+    "https://www.instagram.com/p/DfpavieNl5U/embed/",
+  defaultVideos: [
+    { provider: "instagram", id: "DfpavieNl5U", isShort: true, url: "https://www.instagram.com/p/DfpavieNl5U/" },
+    { provider: "youtube", id: "N1n9UsQcZco", isShort: true, url: "https://youtube.com/shorts/N1n9UsQcZco" },
+    { provider: "youtube", id: "ZUqEKt-ooFI", isShort: true, url: "https://youtube.com/shorts/ZUqEKt-ooFI" },
+    { provider: "instagram", id: "DaksAtNN_18", isShort: true, url: "https://www.instagram.com/p/DaksAtNN_18/" },
+    { provider: "instagram", id: "DRM9ZSnCCNc", isShort: true, url: "https://www.instagram.com/p/DRM9ZSnCCNc/" },
+    { provider: "instagram", id: "DgBEhePzHD8", isShort: true, url: "https://www.instagram.com/reel/DgBEhePzHD8/" }
+  ],
   smoothingAlpha: 0.6,
   minVisibility: 0.5,
-  defaultSelected: [15, 16],
+  defaultSelected: [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28],
+  landmarkPairs: {
+    shoulders: [11, 12],
+    elbows: [13, 14],
+    wrists: [15, 16],
+    hips: [23, 24],
+    knees: [25, 26],
+    ankles: [27, 28]
+  },
   keyJoints: [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28],
   landmarkNames: [
     "Nose", "Left Eye Inner", "Left Eye", "Left Eye Outer",

@@ -3,9 +3,7 @@ import {
   captureTabStream,
   sendYouTubeCommand,
   subscribeYouTubeTime,
-  parseYouTubeUrl,
-  buildYouTubeEmbedUrl,
-  createVideoHistory
+  parseVideoUrl
 } from "./core/capture.js";
 import {
   createLandmarkSmoother,
@@ -83,6 +81,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     currentLandmarks: null,
     currentWorldLandmarks: null,
     lastSpeeds: new Map(),
+    provider: "youtube",
     isPaused: false
   };
 
@@ -108,8 +107,18 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     }
   }
 
+  function syncTrailPairCheckboxes() {
+    pose2DUI.trailPairInputs.forEach((input) => {
+      const ids = CONFIG.landmarkPairs[input.dataset.trailPair] ?? [];
+      const activeCount = ids.filter((id) => selected.has(id)).length;
+      input.checked = activeCount === ids.length && ids.length > 0;
+      input.indeterminate = activeCount > 0 && activeCount < ids.length;
+    });
+  }
+
   function refreshSelectionViews() {
     refreshPicker();
+    syncTrailPairCheckboxes();
     refreshMetrics();
     chart.render(selected);
     overlayTrails.prune(selected);
@@ -154,7 +163,9 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
       state.stream = null;
     }
     videoUI.captureVideo.srcObject = null;
-    sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+    if (state.provider === "youtube") {
+      sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+    }
     state.lastVideoTime = -1;
     state.currentLandmarks = null;
     state.currentWorldLandmarks = null;
@@ -231,6 +242,20 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     syncTrimUI();
   }
 
+  function applyProviderMode(provider) {
+    state.provider = provider;
+    const isYouTube = provider === "youtube";
+    videoUI.trimSection.classList.toggle("is-disabled", !isYouTube);
+    videoUI.trimStart.disabled = !isYouTube;
+    videoUI.trimEnd.disabled = !isYouTube;
+    videoUI.trimLoop.disabled = !isYouTube;
+    if (!isYouTube) {
+      videoUI.trimLabel.textContent = "Manual playback (Instagram)";
+    } else {
+      syncTrimUI();
+    }
+  }
+
   function setPaused(paused, statusText) {
     if (!state.stream) return;
     state.isPaused = paused;
@@ -240,11 +265,15 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
         cancelAnimationFrame(state.rafId);
         state.rafId = null;
       }
-      sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+      if (state.provider === "youtube") {
+        sendYouTubeCommand(videoUI.ytPlayer, "pauseVideo");
+      }
       videoUI.pauseBtn.textContent = "Resume";
       setStatus(statusText ?? "Paused.");
     } else {
-      sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+      if (state.provider === "youtube") {
+        sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+      }
       videoUI.pauseBtn.textContent = "Pause";
       setStatus(statusText ?? "Running pose analysis...");
       state.rafId = requestAnimationFrame(renderLoop);
@@ -256,6 +285,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   }
 
   const ytTimeSub = subscribeYouTubeTime(videoUI.ytPlayer, (currentTime, duration) => {
+    if (state.provider !== "youtube") return;
     if (duration) updateTrimDuration(duration);
     if (!state.stream || state.isPaused) return;
     const { startSec, endSec } = getTrimRange();
@@ -350,23 +380,53 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
       videoUI.captureVideo.srcObject = state.stream;
       await videoUI.captureVideo.play();
 
-      const { startSec } = getTrimRange();
-      ytTimeSub.handshake();
-      sendYouTubeCommand(videoUI.ytPlayer, "seekTo", [startSec, true]);
-      sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+      if (state.provider === "youtube") {
+        const { startSec } = getTrimRange();
+        ytTimeSub.handshake();
+        sendYouTubeCommand(videoUI.ytPlayer, "seekTo", [startSec, true]);
+        sendYouTubeCommand(videoUI.ytPlayer, "playVideo");
+      }
 
       state.isPaused = false;
       videoUI.pauseBtn.disabled = false;
       videoUI.pauseBtn.textContent = "Pause";
       videoUI.stopBtn.disabled = false;
       tabs.setLocked(false, ANALYSIS_TABS);
-      setStatus("Running pose analysis...");
+      setStatus(
+        state.provider === "instagram"
+          ? "Capturing Instagram — press Play inside the video."
+          : "Running pose analysis..."
+      );
       state.rafId = requestAnimationFrame(renderLoop);
     } catch (err) {
       stop();
       setStatus(`Error: ${err.message}`);
     }
   }
+
+  pose2DUI.trailsToggle.addEventListener("change", () => {
+    const enabled = pose2DUI.trailsToggle.checked;
+    pose2DUI.trailGroupsEl.classList.toggle("is-disabled", !enabled);
+    pose2DUI.trailPairInputs.forEach((input) => {
+      input.disabled = !enabled;
+    });
+  });
+
+  pose2DUI.trailPairInputs.forEach((input) => {
+    input.addEventListener("change", () => {
+      const ids = CONFIG.landmarkPairs[input.dataset.trailPair] ?? [];
+      ids.forEach((id) => {
+        if (input.checked) {
+          selected.add(id);
+        } else {
+          selected.delete(id);
+          speedTracker.delete(id);
+          state.lastSpeeds.delete(id);
+        }
+      });
+      refreshSelectionViews();
+    });
+  });
 
   pose2DUI.anglesToggle.addEventListener("change", () => {
     const enabled = pose2DUI.anglesToggle.checked;
@@ -399,24 +459,12 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   pose3DUI.resetCanvas3DBtn.addEventListener("click", () => canvas3D.resetView());
   pose3DUI.resetThree3DBtn.addEventListener("click", () => three3D.resetView());
 
-  const videoHistory = createVideoHistory();
-  const defaultEntry = {
-    id: "y2pAyQlTqBY",
-    isShort: true,
-    url: "https://youtube.com/shorts/y2pAyQlTqBY"
-  };
-
-  function renderHistory(activeId) {
-    let items = videoHistory.list();
-    if (items.length === 0) items = videoHistory.add(defaultEntry);
-
-    videoUI.historySelect.innerHTML = items
-      .map(
-        (item) =>
-          `<option value="${item.url}"${item.id === activeId ? " selected" : ""}>${
-            item.isShort ? "[9:16]" : "[16:9]"
-          } ${item.id}</option>`
-      )
+  function renderExamples(activeId) {
+    videoUI.historySelect.innerHTML = CONFIG.defaultVideos
+      .map((item) => {
+        const tag = (item.provider ?? "youtube") === "instagram" ? "[IG]" : "[YT]";
+        return `<option value="${item.url}"${item.id === activeId ? " selected" : ""}>${tag} ${item.id}</option>`;
+      })
       .join("");
   }
 
@@ -426,20 +474,24 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   }
 
   function loadVideo(rawInput) {
-    const parsed = parseYouTubeUrl(rawInput);
+    const parsed = parseVideoUrl(rawInput);
     if (!parsed) {
-      setStatus("Invalid YouTube URL or video ID.");
+      setStatus("Invalid YouTube or Instagram URL.");
       return;
     }
 
     if (state.stream) stop();
-    videoUI.ytPlayer.src = buildYouTubeEmbedUrl(parsed.id);
+    videoUI.ytPlayer.src = parsed.embedUrl;
     applyAspect(parsed.isShort);
     resetTrimRange();
-    videoHistory.add(parsed);
-    renderHistory(parsed.id);
+    applyProviderMode(parsed.provider);
+    renderExamples(parsed.id);
     videoUI.urlInput.value = parsed.url;
-    setStatus(`Loaded ${parsed.id} (${parsed.isShort ? "9:16" : "16:9"}). Click "Start".`);
+    setStatus(
+      parsed.provider === "instagram"
+        ? `Loaded Instagram ${parsed.id}. Click "Start", then Play inside the embed.`
+        : `Loaded YouTube ${parsed.id} (${parsed.isShort ? "9:16" : "16:9"}). Click "Start".`
+    );
   }
 
   videoUI.trimStart.addEventListener("input", () => {
@@ -472,10 +524,11 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
   videoUI.pauseBtn.addEventListener("click", togglePause);
   videoUI.stopBtn.addEventListener("click", stop);
 
-  renderHistory(defaultEntry.id);
-  syncTrimUI();
+  renderExamples(CONFIG.defaultVideos[0].id);
+  applyProviderMode(CONFIG.defaultVideos[0].provider);
   tabs.setLocked(true, ANALYSIS_TABS);
   refreshPicker();
+  syncTrailPairCheckboxes();
   chart.render(selected);
   trajectoryPad.render(selected);
 
