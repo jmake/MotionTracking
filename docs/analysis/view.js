@@ -46,10 +46,23 @@ export function mountVideoColumn(container) {
       <div id="trim-section" class="trim-section">
         <div class="trim-header">
           <span id="trim-label" class="trim-label">0.0s – Full</span>
-          <label class="toggle-label">
-            <input id="trim-loop" type="checkbox">
-            Loop
-          </label>
+          <div class="trim-meta">
+            <label id="speed-control" class="speed-control is-hidden">
+              Speed
+              <select id="playback-speed" aria-label="Playback speed">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2x</option>
+              </select>
+            </label>
+            <label class="toggle-label">
+              <input id="trim-loop" type="checkbox">
+              Loop
+            </label>
+          </div>
         </div>
         <div class="dual-range">
           <div class="dual-range-track"></div>
@@ -80,6 +93,8 @@ export function mountVideoColumn(container) {
     trimFill: container.querySelector("#trim-fill"),
     trimLabel: container.querySelector("#trim-label"),
     trimLoop: container.querySelector("#trim-loop"),
+    speedControl: container.querySelector("#speed-control"),
+    playbackSpeed: container.querySelector("#playback-speed"),
     statusEl: container.querySelector("#status"),
     videoContainer: container.querySelector("#video-container"),
     ytPlayer: container.querySelector("#yt-player"),

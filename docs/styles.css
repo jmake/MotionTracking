@@ -95,6 +95,29 @@ h1 {
   gap: 0.5rem;
 }
 
+.trim-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.speed-control select {
+  padding: 0.15rem 0.35rem;
+  font-size: 0.78rem;
+  color: var(--text);
+  background-color: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 0.3rem;
+}
+
 .trim-label {
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;

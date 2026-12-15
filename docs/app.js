@@ -282,6 +282,11 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
     syncTrimUI();
   }
 
+  function applyPlaybackSpeed() {
+    const rate = Number(videoUI.playbackSpeed.value) || 1;
+    videoUI.localPlayer.playbackRate = rate;
+  }
+
   function applyProviderMode(provider) {
     state.provider = provider;
     const native = isNativeVideo(provider);
@@ -289,6 +294,8 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
 
     videoUI.ytPlayer.classList.toggle("is-hidden", native);
     videoUI.localPlayer.classList.toggle("is-hidden", !native);
+    videoUI.speedControl.classList.toggle("is-hidden", !native);
+    if (native) applyPlaybackSpeed();
 
     videoUI.trimSection.classList.toggle("is-disabled", !supportsTrim);
     videoUI.trimStart.disabled = !supportsTrim;
@@ -444,6 +451,7 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
 
       if (isNativeVideo()) {
         clearSessionData();
+        applyPlaybackSpeed();
         const { startSec } = getTrimRange();
         videoUI.localPlayer.currentTime = startSec;
         await videoUI.localPlayer.play();
@@ -610,7 +618,10 @@ export function initApp({ videoColumn, tabPose2D, tabLandmarks, tabPad2D, tabPos
       applyAspect(videoHeight >= videoWidth);
     }
     if (duration) updateTrimDuration(duration);
+    applyPlaybackSpeed();
   });
+
+  videoUI.playbackSpeed.addEventListener("change", applyPlaybackSpeed);
 
   videoUI.localPlayer.addEventListener("ended", () => {
     if (!state.running || !isNativeVideo()) return;
