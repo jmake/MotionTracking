@@ -306,21 +306,28 @@ function isMobileBrowser() {
 }
 
 async function saveFile(blob, filename) {
-  const file = new File([blob], filename, {
-    type: blob.type || "application/octet-stream"
-  });
+  const cleanType = (blob.type || "application/octet-stream").split(";")[0].trim();
+  const file = new File([blob], filename, { type: cleanType });
+  let shareDiag = "";
 
-  if (isMobileBrowser() && typeof navigator.share === "function") {
-    const canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
-    if (canShareFiles) {
-      try {
-        await navigator.share({ files: [file], title: filename });
-        setStatus(`Shared / saved ${filename}.`);
-        return true;
-      } catch (err) {
-        if (err.name === "AbortError") {
-          setStatus("Save cancelled.");
-          return false;
+  if (isMobileBrowser()) {
+    if (typeof navigator.share !== "function") {
+      shareDiag = "Web Share API unavailable in this browser.";
+    } else {
+      const canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
+      if (!canShareFiles) {
+        shareDiag = `Browser cannot share ${cleanType} files.`;
+      } else {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          setStatus(`Shared / saved ${filename}.`);
+          return true;
+        } catch (err) {
+          if (err.name === "AbortError") {
+            setStatus("Save cancelled.");
+            return false;
+          }
+          shareDiag = `Share failed (${err.name}: ${err.message}).`;
         }
       }
     }
@@ -334,12 +341,8 @@ async function saveFile(blob, filename) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  setStatus(
-    isMobileBrowser()
-      ? `Download triggered for ${filename}. (If blocked by Bluefy, tap the video player share/save option.)`
-      : `Saved ${filename}.`
-  );
-  return true;
+  setStatus(shareDiag ? `${shareDiag} Tried direct download.` : `Saved ${filename}.`);
+  return !shareDiag;
 }
 
 async function saveClip() {
