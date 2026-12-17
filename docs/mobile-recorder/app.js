@@ -305,18 +305,30 @@ function isMobileBrowser() {
   );
 }
 
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function saveFile(blob, filename) {
   const cleanType = (blob.type || "application/octet-stream").split(";")[0].trim();
   const file = new File([blob], filename, { type: cleanType });
+  let shareFailed = false;
   let shareDiag = "";
 
   if (isMobileBrowser()) {
     if (typeof navigator.share !== "function") {
-      shareDiag = "Web Share API unavailable in this browser.";
+      shareFailed = true;
+      shareDiag = "Web Share unavailable";
     } else {
       const canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
       if (!canShareFiles) {
-        shareDiag = `Browser cannot share ${cleanType} files.`;
+        shareFailed = true;
+        shareDiag = `Cannot share ${cleanType}`;
       } else {
         try {
           await navigator.share({ files: [file], title: filename });
@@ -327,8 +339,28 @@ async function saveFile(blob, filename) {
             setStatus("Save cancelled.");
             return false;
           }
-          shareDiag = `Share failed (${err.name}: ${err.message}).`;
+          shareFailed = true;
+          shareDiag = `Share failed (${err.name})`;
         }
+      }
+    }
+
+    if (shareFailed) {
+      try {
+        const cleanBlob = new Blob([blob], { type: cleanType });
+        const dataUrl = await blobToDataUrl(cleanBlob);
+        const link = document.createElement("a");
+        link.href = dataUrl;
+        link.download = filename;
+        link.target = "_blank";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setStatus(`${shareDiag} — opened Data URI fallback for ${filename}.`);
+        return true;
+      } catch (err) {
+        setStatus(`${shareDiag}; Data URI fallback failed: ${err.message}`);
+        return false;
       }
     }
   }
@@ -341,8 +373,8 @@ async function saveFile(blob, filename) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  setStatus(shareDiag ? `${shareDiag} Tried direct download.` : `Saved ${filename}.`);
-  return !shareDiag;
+  setStatus(`Saved ${filename}.`);
+  return true;
 }
 
 async function saveClip() {
