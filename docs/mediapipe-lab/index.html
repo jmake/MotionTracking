@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpicyTech Pose Lab</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="app-header">
+    <h1>SpicyTech Pose Lab</h1>
+
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" type="button" role="tab" data-tab="pose-2d">1. Live Pose (2D)</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="landmarks" disabled>2. Time-Series</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="pad-2d" disabled>3. 2D Pad</button>
+      <button class="tab-btn" type="button" role="tab" data-tab="pose-3d" disabled>4. 3D Skeleton</button>
+    </nav>
+
+    <button id="toggle-landmarks-btn" class="header-toggle-btn" type="button" aria-expanded="false">
+      Landmarks
+    </button>
+  </header>
+
+  <main id="workspace" class="workspace sidebar-collapsed">
+    <aside id="video-column" class="video-column"></aside>
+
+    <section class="tabs-column">
+      <div id="tab-pose-2d" class="tab-panel active" data-tab-panel="pose-2d"></div>
+      <div id="tab-landmarks" class="tab-panel" data-tab-panel="landmarks"></div>
+      <div id="tab-pad-2d" class="tab-panel" data-tab-panel="pad-2d"></div>
+      <div id="tab-pose-3d" class="tab-panel" data-tab-panel="pose-3d"></div>
+    </section>
+
+    <aside id="global-landmarks-root" class="landmarks-sidebar"></aside>
+  </main>
+
+  <footer class="app-footer">
+    <a href="../index.html">← Home</a>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

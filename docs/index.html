@@ -3,40 +3,172 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>By SpicyTech</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
+  <title>SpicyTech Pose Lab</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #1f2937;
+      --border-strong: #334155;
+      --text: #f3f4f6;
+      --text-muted: #94a3b8;
+      --primary: #0ea5e9;
+      --primary-hover: #0284c7;
     }
-  </script>
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      color: var(--text);
+      background-color: var(--bg);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    main {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 2rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2rem;
+    }
+
+    .hero {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .hero h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      font-size: 1rem;
+      color: var(--text-muted);
+      max-width: 600px;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .app-card {
+      padding: 1.35rem;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .app-card:hover {
+      border-color: var(--primary);
+      transform: translateY(-2px);
+    }
+
+    .badge {
+      align-self: flex-start;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: #7dd3fc;
+      background-color: rgba(14, 165, 233, 0.14);
+      border: 1px solid rgba(14, 165, 233, 0.35);
+      border-radius: 9999px;
+    }
+
+    .app-card h2 {
+      font-size: 1.2rem;
+      font-weight: 600;
+    }
+
+    .app-card p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      flex: 1;
+    }
+
+    .app-card .cta {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--primary);
+      margin-top: 0.25rem;
+    }
+
+    footer {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 1rem 1.5rem 1.5rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+  </style>
 </head>
 <body>
-  <header>
-    <h1>SpicyTech Motion Traking Analsys</h1>
-  </header>
+  <main>
+    <section class="hero">
+      <h1>SpicyTech Pose Lab</h1>
+      <p>100% browser-based video capture and human pose analysis tools. Select a workspace below.</p>
+    </section>
 
-  <main class="workspace">
-    <aside id="video-column" class="video-column"></aside>
+    <section class="cards">
+      <a class="app-card" href="./mediapipe-lab/">
+        <span class="badge">2D + 3D · Real-Time</span>
+        <h2>MediaPipe Pose Lab</h2>
+        <p>Full 33-landmark pose tracking with joint angles, trails, time-series charts, 2D trajectory pad, dual 3D viewers, and YouTube / Instagram / GitHub / local video support.</p>
+        <span class="cta">Open MediaPipe Lab →</span>
+      </a>
 
-    <section class="tabs-column">
-      <nav class="tab-bar" role="tablist">
-        <button class="tab-btn active" type="button" role="tab" data-tab="pose-2d">1. Live Pose (2D)</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="landmarks" disabled>2. Landmarks &amp; Chart</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="pad-2d" disabled>3. 2D Pad</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="pose-3d" disabled>4. 3D Skeleton</button>
-      </nav>
+      <a class="app-card" href="./vitpose-lab/">
+        <span class="badge">Vision Transformer · WebGPU</span>
+        <h2>ViTPose Lab</h2>
+        <p>High-accuracy ONNX pose estimation (ViTPose Base &amp; ViTPose++ Small/Base/Huge) with Auto-ROI framing, frame stepping, and 0°/90°/180°/270° multi-angle retry for flips.</p>
+        <span class="cta">Open ViTPose Lab →</span>
+      </a>
 
-      <div id="tab-pose-2d" class="tab-panel active" data-tab-panel="pose-2d"></div>
-      <div id="tab-landmarks" class="tab-panel" data-tab-panel="landmarks"></div>
-      <div id="tab-pad-2d" class="tab-panel" data-tab-panel="pad-2d"></div>
-      <div id="tab-pose-3d" class="tab-panel" data-tab-panel="pose-3d"></div>
+      <a class="app-card" href="./mobile-recorder/">
+        <span class="badge">Mobile &amp; Webcam</span>
+        <h2>Camera Recorder</h2>
+        <p>Record clips from mobile or desktop cameras with centered alignment guides, 720p/1080p 30–60 fps presets, live timer, instant preview, and direct MP4/WebM save.</p>
+        <span class="cta">Open Camera Recorder →</span>
+      </a>
+
+      <a class="app-card" href="./mixamo-lab/debug_v2.html">
+        <span class="badge">3D Retargeting · Three.js</span>
+        <h2>Mixamo Lab</h2>
+        <p>Drive a 3D Mixamo character from video with MediaPipe Pose, interactive timeline section looping, person crop box, landmark caching, and perspective/orthographic camera.</p>
+        <span class="cta">Open Mixamo Lab →</span>
+      </a>
     </section>
   </main>
 
-  <script type="module" src="./app.js"></script>
+  <footer>
+    <span>SpicyTech Pose Lab</span>
+  </footer>
 </body>
 </html>

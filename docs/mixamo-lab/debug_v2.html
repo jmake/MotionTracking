@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MediaPipe Pose Debug v2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; }
+  canvas { display: block; }
+  #status { position: fixed; bottom: 10px; right: 10px; color: #fff; font: 13px monospace; white-space: pre; text-align: right; }
+  #panel { position: fixed; top: 10px; left: 10px; width: 32vw; max-width: 420px; color: #fff; font: 12px monospace; }
+  #panel canvas { max-width: 100%; max-height: 50vh; background: #000; border: 1px solid #555; }
+  #controls { margin-bottom: 6px; padding: 4px 6px; border: 1px solid #777; background: rgba(0,0,0,.6); }
+  #timeline { position: relative; flex: 1 1 100%; height: 18px; background: #333; border: 1px solid #666; cursor: pointer; touch-action: none; }
+  #tlSection { position: absolute; top: 0; bottom: 0; background: rgba(80, 200, 80, .35); }
+  #tlHead { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; pointer-events: none; }
+  .tlHandle { position: absolute; top: -3px; bottom: -3px; width: 8px; margin-left: -4px; background: #9f9; cursor: ew-resize; border-radius: 2px; }
+  #timeline { margin-top: 14px; }
+  .tlHandle span { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #9f9; white-space: nowrap; pointer-events: none; }
+  #tlEnd span { transform: translateX(-85%); }
+  #overlay.drawable { cursor: crosshair; }
+  #controls summary { cursor: pointer; color: #9f9; font-weight: bold; margin-bottom: 4px; }
+  #controls fieldset { margin: 0 0 6px; padding: 4px 6px; border: 1px solid #555; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: rgba(0,0,0,.5); }
+  #controls legend { color: #9f9; padding: 0 4px; }
+  #video { display: none; }
+  #homeLink { position: fixed; top: 10px; right: 10px; z-index: 10; color: #9f9; background: rgba(0,0,0,.6); border: 1px solid #555; padding: 4px 8px; font: 12px monospace; text-decoration: none; }
+  #homeLink:hover { border-color: #9f9; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<a id="homeLink" href="../index.html">← Home</a>
+<div id="panel">
+  <details id="controls" open>
+    <summary>Controls</summary>
+    <fieldset><legend>Source</legend>
+      <select id="videoSel"></select>
+      <span id="fileBox" hidden><input type="file" id="file" accept="video/*"></span>
+      <span id="urlBox" hidden>
+        <input type="url" id="urlInput" placeholder="Video URL" size="34">
+        <button id="loadUrl">Load URL</button>
+      </span>
+      <label><input type="checkbox" id="useCrop" checked> Crop to person</label>
+      <button id="resetCrop" title="Remove the box drawn on the video">Reset crop</button>
+      <button id="clearCache" title="Forget saved landmarks for this video and run MediaPipe again">Clear cache</button>
+    </fieldset>
+    <fieldset><legend>Playback</legend>
+      <button id="play">Play</button>
+      <label>Speed <select id="speed">
+        <option>0.1</option><option>0.25</option><option selected>0.5</option><option>1</option>
+      </select></label>
+      <div id="timeline" title="Click to seek. Drag the handles to set the section.">
+        <div id="tlSection"></div><div id="tlHead"></div>
+        <div class="tlHandle" id="tlStart"><span></span></div><div class="tlHandle" id="tlEnd"><span></span></div>
+      </div>
+      <span id="tlTime">0.00 / 0.00 s</span>
+      <label><input type="checkbox" id="loopSection" checked> Loop section</label>
+      <button id="setStart">Start = now</button>
+      <button id="setEnd">End = now</button>
+      <span id="tlRange"></span>
+    </fieldset>
+    <fieldset><legend>Model</legend>
+      <label><input type="checkbox" id="drive" checked> Drive model</label>
+      <label>Smoothing <select id="smooth">
+        <option value="0">off</option><option value="0.5" selected>0.5</option><option value="0.8">0.8</option>
+      </select></label>
+      <label>Hips <select id="hipsMode">
+        <option value="fixed">fixed</option><option value="move" selected>moving</option>
+      </select></label>
+    </fieldset>
+    <fieldset><legend>View</legend>
+      <label>Camera <select id="camMode">
+        <option value="persp" selected>perspective</option><option value="ortho">orthographic</option>
+      </select></label>
+    </fieldset>
+  </details>
+  <canvas id="overlay"></canvas>
+  <div id="info"></div>
+</div>
+<div id="status"></div>
+<video id="video" crossorigin="anonymous" muted autoplay playsinline loop></video>
+
+<script type="module">
+import * as THREE from 'three';
+import { PoseLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs';
+import { DEFAULTS, createStatus, createViewer, loadBufferWithFallback, addModelToScene } from './viewer.js';
+
+/* ---------------- Config ---------------- */
+
+const CONFIG = {
+  wasmUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm',
+  modelUrl: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task',
+  // Videos to choose from. segments: where the person is (pixels of the 888x1920 frame);
+  // crop: null means "nobody here, skip detection".
+  defaultSpeed: 0.5,       // used when a video has no 'speed'
+  defaultCamera: 'persp',  // used when a video has no 'camera'
+  exampleUrl: 'https://github.com/jmake/MotionTracking/blob/main/videos/ScreenRecording_12-17-2026%2022-24-49_1.mov', // prefilled when "URL" is picked
+  defaultVideo: 0, // index in the list below (0 = Treadmill run)
+  videos: [
+    {
+      name: 'Treadmill run (10-36-41)',
+      camera: 'ortho', // default camera for this video (others: the View setting as is)
+      section: [0.25, 1.45], // preselected timeline section (seconds); other videos use the full length
+      url: 'https://raw.githubusercontent.com/jmake/MotionTracking/main/videos/ScreenRecording_12-15-2026%2010-36-41_1.mov',
+      segments: [
+        { from: 0.0,  to: 1.38, crop: { x: 40,  y: 150, w: 808, h: 1330 } }, // full-screen clip
+        { from: 1.38, to: 2.88, crop: null },                                 // "Uploading..." screen
+        { from: 2.88, to: 99,   crop: { x: 136, y: 116, w: 618, h: 800 } },  // small analysis view
+      ],
+    },
+    {
+      name: 'Wall balls (10-44-14)',
+      section: [1.0, Infinity], // start at 1.0 s, end at the video's end
+      url: 'https://raw.githubusercontent.com/jmake/MotionTracking/main/videos/ScreenRecording_12-15-2026%2010-44-14_1.mov',
+      segments: [
+        { from: 0.0, to: 99, crop: { x: 0, y: 130, w: 760, h: 1390 } }, // left of the app buttons
+      ],
+    },
+    {
+      name: 'Diving (22-31-54)',
+      section: [0.0, 3.74],
+      speed: 0.25,
+      camera: 'persp',
+      url: 'https://raw.githubusercontent.com/jmake/MotionTracking/main/videos/ScreenRecording_12-15-2026%2022-31-54_1.mov',
+      segments: [
+        { from: 0.0, to: 99, crop: { x: 0, y: 300, w: 760, h: 1000 } }, // board, flight and pool surface
+      ],
+    },
+  ],
+  landmarkOffset: [1.2, 1.0, 0], // where the 3D landmark skeleton is drawn, next to the model
+};
+
+/* ---------------- Elements ---------------- */
+
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const octx = overlay.getContext('2d');
+const crop = document.createElement('canvas'); // what MediaPipe sees
+const cctx = crop.getContext('2d', { willReadFrequently: true });
+const info = document.getElementById('info');
+const useCrop = document.getElementById('useCrop');
+const status = createStatus(document.getElementById('status'));
+let currentVideo = CONFIG.videos[CONFIG.defaultVideo]; // null = a local file (no crop presets)
+
+/* ---------------- Crop handling ---------------- */
+
+let localCrop = null; // crop box drawn by the user for a local file (video pixels)
+
+function currentCrop() {
+  const full = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+  if (!useCrop.checked) return full;
+  if (!currentVideo) return localCrop || full;
+  const seg = currentVideo.segments.find((s) => video.currentTime >= s.from && video.currentTime < s.to);
+  return seg ? seg.crop : full;
+}
+
+function drawCrop(r) {
+  if (crop.width !== r.w || crop.height !== r.h) { crop.width = r.w; crop.height = r.h; }
+  cctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  if (overlay.width !== r.w || overlay.height !== r.h) { overlay.width = r.w; overlay.height = r.h; }
+  octx.drawImage(crop, 0, 0);
+}
+
+/* ---------------- Crop box drawing (local files) ---------------- */
+
+function setupCropDrawing() {
+  let startPt = null, box = null;
+  // Mouse position -> video pixels (the overlay shows the current crop at 1:1 canvas pixels).
+  const toVideo = (e) => {
+    const b = overlay.getBoundingClientRect(), r = currentCrop();
+    return { x: r.x + (e.clientX - b.left) * overlay.width / b.width,
+             y: r.y + (e.clientY - b.top) * overlay.height / b.height };
+  };
+  overlay.addEventListener('pointerdown', (e) => {
+    if (currentVideo) return; // listed videos use their presets
+    startPt = toVideo(e); box = null;
+    try { overlay.setPointerCapture(e.pointerId); } catch {}
+  });
+  overlay.addEventListener('pointermove', (e) => {
+    if (!startPt) return;
+    const p = toVideo(e), r = currentCrop();
+    box = { x: Math.min(p.x, startPt.x), y: Math.min(p.y, startPt.y), w: Math.abs(p.x - startPt.x), h: Math.abs(p.y - startPt.y) };
+    drawCrop(r);
+    octx.strokeStyle = '#0ff'; octx.lineWidth = 3;
+    octx.strokeRect(box.x - r.x, box.y - r.y, box.w, box.h);
+  });
+  overlay.addEventListener('pointerup', () => {
+    if (startPt && box && box.w > 20 && box.h > 20) {
+      localCrop = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) };
+      useCrop.checked = true;
+      activeCache().clear(); // results depend on the crop
+      onVideoChange();
+    }
+    startPt = null; box = null;
+  });
+  document.getElementById('resetCrop').onclick = () => {
+    if (currentVideo || !localCrop) return;
+    localCrop = null;
+    activeCache().clear();
+    onVideoChange();
+  };
+}
+
+/* ---------------- 2D overlay ---------------- */
+
+function draw2D(landmarks) {
+  const W = overlay.width, H = overlay.height;
+  octx.lineWidth = 3;
+  octx.strokeStyle = '#0f0';
+  for (const { start, end } of PoseLandmarker.POSE_CONNECTIONS) {
+    const a = landmarks[start], b = landmarks[end];
+    octx.beginPath();
+    octx.moveTo(a.x * W, a.y * H);
+    octx.lineTo(b.x * W, b.y * H);
+    octx.stroke();
+  }
+  for (const p of landmarks) {
+    octx.fillStyle = (p.visibility ?? 1) > 0.5 ? '#ff0' : '#f44'; // red = low visibility
+    octx.beginPath();
+    octx.arc(p.x * W, p.y * H, 4, 0, Math.PI * 2);
+    octx.fill();
+  }
+}
+
+/* ---------------- 3D landmarks ---------------- */
+
+function createLandmarkSkeleton(scene) {
+  const group = new THREE.Group();
+  group.position.set(...CONFIG.landmarkOffset);
+  const geo = new THREE.SphereGeometry(0.02, 12, 8);
+  const spheres = Array.from({ length: 33 }, () => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffff00 }));
+    group.add(m);
+    return m;
+  });
+  const pairs = PoseLandmarker.POSE_CONNECTIONS;
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(pairs.length * 6), 3));
+  const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: 0x00ff00 }));
+  group.add(lines);
+  group.visible = false;
+  scene.add(group);
+
+  const update = function (world) {
+    if (!world) { group.visible = false; return; }
+    group.visible = true;
+    // MediaPipe world: meters, origin between hips, y down. three.js: y up.
+    world.forEach((p, i) => {
+      spheres[i].position.set(p.x, -p.y, -p.z);
+      spheres[i].material.color.set((p.visibility ?? 1) > 0.5 ? 0xffff00 : 0xff4444);
+    });
+    const pos = lineGeo.attributes.position;
+    pairs.forEach(({ start, end }, i) => {
+      pos.setXYZ(i * 2, ...spheres[start].position.toArray());
+      pos.setXYZ(i * 2 + 1, ...spheres[end].position.toArray());
+    });
+    pos.needsUpdate = true;
+  };
+  update.group = group; // so the hip tracker can move it too
+  return update;
+}
+
+/* ---------------- MediaPipe ---------------- */
+
+async function createPoseLandmarker() {
+  const fileset = await FilesetResolver.forVisionTasks(CONFIG.wasmUrl);
+  return PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: CONFIG.modelUrl, delegate: 'GPU' },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+  });
+}
+
+/* ---------------- Landmark cache ---------------- */
+
+// One cache per video: frame index (1/60 s steps) -> { lm, world, r } or { none: true }.
+// First play runs MediaPipe and fills it; later playback, loops and seeks read from it.
+const FRAME_RATE = 60;
+const caches = new Map();
+let sourceKey = null; // which cache is active (video URL, or name+size for a local file)
+const frameIndex = (t) => Math.round(t * FRAME_RATE);
+const activeCache = () => {
+  if (!caches.has(sourceKey)) caches.set(sourceKey, new Map());
+  return caches.get(sourceKey);
+};
+
+// Nearest cached frame within +-2 frames (playback can skip frames).
+function cachedAt(cache, i) {
+  for (const d of [0, -1, 1, -2, 2]) if (cache.has(i + d)) return cache.get(i + d);
+  return null;
+}
+
+// Centered average over cached frames in [i-k, i+k]: uses past AND future frames.
+function centeredAverage(cache, i, k) {
+  const picks = [];
+  for (let j = i - k; j <= i + k; j++) {
+    const e = cache.get(j);
+    if (e && !e.none) picks.push(e);
+  }
+  if (picks.length < 2) return null;
+  const avg = (key) => picks[0][key].map((_, n) => {
+    const o = { x: 0, y: 0, z: 0, visibility: 0 };
+    for (const e of picks) {
+      const p = e[key][n];
+      o.x += p.x; o.y += p.y; o.z += p.z; o.visibility += p.visibility ?? 1;
+    }
+    for (const c in o) o[c] /= picks.length;
+    return o;
+  });
+  return { lm: avg('lm'), world: avg('world'), used: picks.length };
+}
+
+const copyLandmarks = (a) => a.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility }));
+
+function startDetectionLoop(landmarker, onPose, getSmoothing) {
+  let frames = 0, last = performance.now(), fps = 0;
+  const onFrame = (now, meta) => {
+    if (video.readyState >= 2) {
+      const r = currentCrop();
+      const t = meta && meta.mediaTime != null ? meta.mediaTime : video.currentTime;
+      const i = frameIndex(t);
+      const cache = activeCache();
+      if (!r) {
+        octx.fillStyle = '#000';
+        octx.fillRect(0, 0, overlay.width, overlay.height);
+        onPose(null);
+        info.textContent = `t=${t.toFixed(2)}s  nobody here (skipped)  cached=${cache.size}`;
+      } else {
+        drawCrop(r);
+        let entry = cachedAt(cache, i), source = 'cache', ms = 0;
+        if (!entry) {
+          const t0 = performance.now();
+          const res = landmarker.detectForVideo(crop, t0); // timestamps must increase
+          ms = performance.now() - t0;
+          const lm = res.landmarks[0], world = res.worldLandmarks[0];
+          entry = lm && world ? { lm: copyLandmarks(lm), world: copyLandmarks(world), r } : { none: true };
+          cache.set(i, entry);
+          source = 'MediaPipe';
+          frames++;
+          if (t0 - last > 1000) { fps = frames * 1000 / (t0 - last); frames = 0; last = t0; }
+        }
+        // Smoothing: centered window over cached frames (0.5 -> +-3 frames, 0.8 -> +-6).
+        const sm = getSmoothing();
+        const k = sm >= 0.8 ? 6 : sm > 0 ? 3 : 0;
+        let pose = entry.none ? null : { lm: entry.lm, world: entry.world, used: 1 };
+        if (pose && k) pose = centeredAverage(cache, i, k) || pose;
+        if (pose) {
+          draw2D(pose.lm);
+          onPose(pose.world, pose.lm, r, pose.used > 1);
+        } else {
+          onPose(null);
+        }
+        info.textContent = `t=${t.toFixed(2)}s  pose=${pose ? 'yes' : 'no'}  source=${source}` +
+          (source === 'MediaPipe' ? `  detect=${ms.toFixed(1)}ms  ${fps.toFixed(0)} det/s` : '') +
+          `  cached=${cache.size}  smooth=${pose && pose.used > 1 ? 'centered x' + pose.used : 'none'}`;
+      }
+    }
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+
+/* ---------------- Video source ---------------- */
+
+let onVideoChange = () => {}; // set in main() to reset the rig
+
+/* ---------------- Timeline: seek bar + loop section ---------------- */
+
+function setupTimeline() {
+  const bar = document.getElementById('timeline');
+  const el = (id) => document.getElementById(id);
+  const loop = el('loopSection');
+  const sec = { start: 0, end: 0 }; // seconds
+  const dur = () => (isFinite(video.duration) ? video.duration : 0);
+  const timeAt = (e) => {
+    const b = bar.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * dur();
+  };
+  const pct = (t) => (dur() ? (t / dur()) * 100 : 0) + '%';
+
+  function render() {
+    el('tlHead').style.left = pct(video.currentTime);
+    el('tlStart').style.left = pct(sec.start);
+    el('tlStart').firstChild.textContent = sec.start.toFixed(2);
+    el('tlEnd').firstChild.textContent = sec.end.toFixed(2);
+    el('tlEnd').style.left = pct(sec.end);
+    el('tlSection').style.left = pct(sec.start);
+    el('tlSection').style.width = dur() ? ((sec.end - sec.start) / dur()) * 100 + '%' : '0';
+    el('tlTime').textContent = `${video.currentTime.toFixed(2)} / ${dur().toFixed(2)} s`;
+    el('tlRange').textContent = `section ${sec.start.toFixed(2)}–${sec.end.toFixed(2)} s`;
+  }
+
+  // Drag a handle, or click/drag on the bar to seek.
+  let dragging = null; // 'start' | 'end' | 'seek'
+  bar.addEventListener('pointerdown', (e) => {
+    dragging = e.target.id === 'tlStart' ? 'start' : e.target.id === 'tlEnd' ? 'end' : 'seek';
+    bar.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  bar.addEventListener('pointermove', (e) => dragging && move(e));
+  bar.addEventListener('pointerup', () => (dragging = null));
+  function move(e) {
+    const t = timeAt(e);
+    // Moving a handle also moves the video to it, so the change shows right away.
+    if (dragging === 'start') { sec.start = Math.min(t, sec.end - 0.05); video.currentTime = sec.start; }
+    else if (dragging === 'end') { sec.end = Math.max(t, sec.start + 0.05); video.currentTime = Math.max(sec.start, sec.end - 0.1); }
+    else video.currentTime = t;
+    render();
+  }
+
+  el('setStart').onclick = () => { sec.start = Math.min(video.currentTime, sec.end - 0.05); enforce(); render(); };
+  el('setEnd').onclick = () => { sec.end = Math.max(video.currentTime, sec.start + 0.05); enforce(); render(); };
+  loop.onchange = () => { enforce(); render(); };
+  // New video: the section is the video's preset, or the whole video.
+  video.addEventListener('loadedmetadata', () => {
+    const preset = currentVideo && currentVideo.section;
+    sec.start = preset ? Math.min(preset[0], dur()) : 0;
+    sec.end = preset ? Math.min(preset[1], dur()) : dur();
+    render();
+  });
+
+  // Keep playback inside the section. Half a frame of tolerance: the treadmill video's last
+  // frame is at 7.787 s, so "currentTime >= 7.80" alone is never true before it ends.
+  function enforce() {
+    if (!loop.checked || !dur() || dragging) return;
+    const t = video.currentTime;
+    if (t >= sec.end - 0.5 / FRAME_RATE || t < sec.start - 0.05) video.currentTime = sec.start;
+  }
+  video.addEventListener('ended', () => { if (loop.checked) { video.currentTime = sec.start; video.play().catch(() => {}); } });
+
+  (function tick() {
+    enforce();
+    render();
+    requestAnimationFrame(tick);
+  })();
+}
+
+// https://github.com/OWNER/REPO/blob/BRANCH/PATH -> https://raw.githubusercontent.com/OWNER/REPO/BRANCH/PATH
+function toRawUrl(text) {
+  if (!text) return null;
+  let u;
+  try { u = new URL(text); } catch { return null; }
+  const m = u.hostname === 'github.com' && u.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/);
+  return m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}` : u.href;
+}
+
+function setupControls() {
+  const sel = document.getElementById('videoSel');
+  CONFIG.videos.forEach((v, i) => sel.add(new Option(v.name, i)));
+  sel.add(new Option('File', 'file')); // shows the file picker
+  sel.add(new Option('URL', 'url'));   // shows the URL box
+  sel.value = String(CONFIG.defaultVideo);
+  const urlBox = document.getElementById('urlBox');
+  sel.onchange = () => {
+    urlBox.hidden = sel.value !== 'url';
+    document.getElementById('fileBox').hidden = sel.value !== 'file';
+    if (sel.value === 'file') return; // loads when a file is chosen
+    if (sel.value === 'url') {
+      const input = document.getElementById('urlInput');
+      if (!input.value) input.value = CONFIG.exampleUrl;
+      input.focus();
+      return; // loads on "Load URL"
+    }
+    currentVideo = CONFIG.videos[+sel.value];
+    overlay.classList.remove('drawable');
+    applyVideoSpeed();
+    sourceKey = currentVideo.url;
+    video.src = currentVideo.url;
+    video.play().catch(() => {});
+    onVideoChange();
+  };
+  const play = document.getElementById('play');
+  play.onclick = () => (video.paused ? video.play() : video.pause());
+  video.onplay = () => (play.textContent = 'Pause');
+  video.onpause = () => (play.textContent = 'Play');
+  // defaultPlaybackRate keeps the speed when the video source changes.
+  const speed = document.getElementById('speed');
+  const applySpeed = () => { video.defaultPlaybackRate = video.playbackRate = +speed.value; };
+  speed.onchange = applySpeed;
+  // A video can ask for a default speed (e.g. diving: 0.25).
+  function applyVideoSpeed() {
+    speed.value = String((currentVideo && currentVideo.speed) || CONFIG.defaultSpeed);
+    applySpeed();
+  }
+  applyVideoSpeed();
+  setupTimeline();
+  document.getElementById('clearCache').onclick = () => { activeCache().clear(); onVideoChange(); };
+  // Crop changes what MediaPipe sees, so saved results no longer apply.
+  document.getElementById('useCrop').addEventListener('change', () => activeCache().clear());
+  document.getElementById('file').onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    loadCustomVideo(URL.createObjectURL(f), 'file:' + f.name + ':' + f.size);
+  };
+  // URL: GitHub "blob" page links are turned into the raw file URL; other URLs are used as is.
+  const urlInput = document.getElementById('urlInput');
+  const loadUrl = () => {
+    const raw = toRawUrl(urlInput.value.trim());
+    if (!raw) return status('Enter a video URL.');
+    urlInput.value = raw;
+    loadCustomVideo(raw, 'url:' + raw);
+  };
+  document.getElementById('loadUrl').onclick = loadUrl;
+  urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUrl(); });
+
+  // A local file or URL: no presets, so full frame (or a drawn box) and neutral defaults.
+  function loadCustomVideo(src, key) {
+    currentVideo = null;
+    localCrop = null;
+    sourceKey = key;
+    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
+    video.src = src;
+    // Neutral defaults: speed 0.5, perspective camera, Loop on.
+    applyVideoSpeed();
+    const cam = document.getElementById('camMode');
+    cam.value = CONFIG.defaultCamera;
+    cam.dispatchEvent(new Event('change'));
+    document.getElementById('loopSection').checked = true;
+    overlay.classList.add('drawable');
+    video.play().catch(() => {});
+    onVideoChange();
+  }
+  setupCropDrawing();
+  video.onerror = () => status('Video error: this browser cannot decode it (try an .mp4 copy).');
+}
+
+
+/* ---------------- Rig: drive Mixamo bones from world landmarks ---------------- */
+
+// MediaPipe pose landmark indices (left/right = the runner's own side).
+const L = { nose: 0, lEar: 7, rEar: 8, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16,
+            lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnk: 27, rAnk: 28, lToe: 31, rToe: 32 };
+
+// Limb segments: bone, the child bone that marks its end, and the landmark pair it should point along.
+const LIMBS = [
+  ['LeftArm', 'LeftForeArm', L.lSh, L.lEl], ['LeftForeArm', 'LeftHand', L.lEl, L.lWr],
+  ['RightArm', 'RightForeArm', L.rSh, L.rEl], ['RightForeArm', 'RightHand', L.rEl, L.rWr],
+  ['LeftUpLeg', 'LeftLeg', L.lHip, L.lKnee], ['LeftLeg', 'LeftFoot', L.lKnee, L.lAnk],
+  ['LeftFoot', 'LeftToeBase', L.lAnk, L.lToe],
+  ['RightUpLeg', 'RightLeg', L.rHip, L.rKnee], ['RightLeg', 'RightFoot', L.rKnee, L.rAnk],
+  ['RightFoot', 'RightToeBase', L.rAnk, L.rToe],
+];
+
+// FBXLoader may strip ':' from names (mixamorig:Hips -> mixamorigHips), so accept both.
+function findBone(model, name) {
+  let found = null;
+  model.traverse((o) => {
+    if (!found && o.isBone && o.name.replace(':', '').toLowerCase() === ('mixamorig' + name).toLowerCase()) found = o;
+  });
+  return found;
+}
+
+const v3 = () => new THREE.Vector3();
+const wpos = (o) => o.getWorldPosition(v3());
+const wquat = (o) => o.getWorldQuaternion(new THREE.Quaternion());
+const mid = (a, b) => a.clone().add(b).multiplyScalar(0.5);
+
+// Set a bone's world rotation, keeping its parent as is.
+function setWorldQuat(bone, q) {
+  bone.quaternion.copy(wquat(bone.parent).invert().multiply(q));
+  bone.updateMatrixWorld(true);
+}
+
+// Rotate a bone so the line bone -> child points along dir (world space).
+function aim(bone, child, dir) {
+  const cur = wpos(child).sub(wpos(bone)).normalize();
+  const delta = new THREE.Quaternion().setFromUnitVectors(cur, dir.clone().normalize());
+  setWorldQuat(bone, delta.multiply(wquat(bone)));
+}
+
+// Rotation that turns the frame (right, up) into (rightT, upT).
+function basisDelta(right, up, rightT, upT) {
+  const frame = (r, u) => {
+    const x = r.clone().normalize();
+    const z = v3().crossVectors(x, u).normalize();
+    const y = v3().crossVectors(z, x);
+    return new THREE.Matrix4().makeBasis(x, y, z);
+  };
+  const m = frame(rightT, upT).multiply(frame(right, up).transpose());
+  return new THREE.Quaternion().setFromRotationMatrix(m);
+}
+
+function createRig(model) {
+  const names = ['Hips', 'Spine', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder',
+    ...new Set(LIMBS.flatMap(([a, b]) => [a, b]))];
+  const B = {};
+  for (const n of names) B[n] = findBone(model, n);
+  const missing = names.filter((n) => !B[n]);
+  const rest = new Map(Object.values(B).filter(Boolean).map((b) => [b, b.quaternion.clone()]));
+  let smoothed = null;
+
+  function update(world, smoothing) {
+    if (missing.length) return 'Missing bones: ' + missing.join(', ');
+    // MediaPipe world: meters, y down. three.js: y up. Model faces +z, like a person facing the camera.
+    const P = world.map((p) => new THREE.Vector3(p.x, -p.y, -p.z));
+    if (!smoothed || !smoothing) smoothed = P;
+    else smoothed = smoothed.map((s, i) => s.lerp(P[i], 1 - smoothing));
+    const p = smoothed;
+
+    // 1) Reset to rest pose so errors don't build up frame to frame.
+    for (const [bone, q] of rest) bone.quaternion.copy(q);
+    model.updateMatrixWorld(true);
+
+    // 2) Hips: hip line + up vector (mid-hip -> mid-shoulder).
+    const midHip = mid(p[L.lHip], p[L.rHip]), midSh = mid(p[L.lSh], p[L.rSh]);
+    const torsoUp = midSh.clone().sub(midHip);
+    {
+      const right = wpos(B.LeftUpLeg).sub(wpos(B.RightUpLeg));
+      const up = wpos(B.Spine).sub(wpos(B.Hips));
+      const d = basisDelta(right, up, p[L.lHip].clone().sub(p[L.rHip]), torsoUp);
+      setWorldQuat(B.Hips, d.multiply(wquat(B.Hips)));
+    }
+    // 3) Upper spine: shoulder line + same up vector (gives torso twist).
+    {
+      const right = wpos(B.LeftArm).sub(wpos(B.RightArm));
+      const up = wpos(B.Neck).sub(wpos(B.Spine));
+      const d = basisDelta(right, up, p[L.lSh].clone().sub(p[L.rSh]), torsoUp);
+      setWorldQuat(B.Spine2, d.multiply(wquat(B.Spine2)));
+    }
+    // 4) Neck toward the middle of the ears.
+    aim(B.Neck, B.Head, mid(p[L.lEar], p[L.rEar]).sub(midSh));
+    // 5) Limbs, parent before child.
+    for (const [a, b, i, j] of LIMBS) aim(B[a], B[b], p[j].clone().sub(p[i]));
+    return null;
+  }
+
+  function reset() {
+    for (const [bone, q] of rest) bone.quaternion.copy(q);
+    smoothed = null;
+  }
+  return { update, reset };
+}
+
+/* ---------------- Hip translation from the 2D image ---------------- */
+
+// World landmarks are always centered on the hips, so position comes from the 2D image:
+// mid-hip pixel movement, converted to meters using the torso length (pixels vs world meters).
+// Only x (sideways) and y (up/down); depth is not estimated.
+function createHipTracker(objects) {
+  const bases = objects.map((o) => o.position.clone());
+  let start = null, pxPerM = null, lastCrop = null;
+
+  function update(world, lm, r) {
+    const midPx = (a, b) => ({ x: (lm[a].x + lm[b].x) / 2 * r.w, y: (lm[a].y + lm[b].y) / 2 * r.h });
+    const hip = midPx(L.lHip, L.rHip), sh = midPx(L.lSh, L.rSh);
+    const torsoPx = Math.hypot(sh.x - hip.x, sh.y - hip.y);
+    const w = world, mh = mid(new THREE.Vector3(w[L.lHip].x, w[L.lHip].y, w[L.lHip].z), new THREE.Vector3(w[L.rHip].x, w[L.rHip].y, w[L.rHip].z));
+    const ms = mid(new THREE.Vector3(w[L.lSh].x, w[L.lSh].y, w[L.lSh].z), new THREE.Vector3(w[L.rSh].x, w[L.rSh].y, w[L.rSh].z));
+    const torsoM = mh.distanceTo(ms);
+    if (torsoM < 1e-3 || torsoPx < 1) return;
+    const ppm = torsoPx / torsoM;
+    pxPerM = pxPerM ? pxPerM * 0.9 + ppm * 0.1 : ppm; // smoothed scale
+    const cropKey = [r.x, r.y, r.w, r.h].join();
+    if (cropKey !== lastCrop) { start = hip; lastCrop = cropKey; } // new crop area: new reference point
+    const dx = (hip.x - start.x) / pxPerM, dy = -(hip.y - start.y) / pxPerM;
+    objects.forEach((o, i) => o.position.set(bases[i].x + dx, bases[i].y + dy, bases[i].z));
+  }
+
+  function reset() { objects.forEach((o, i) => o.position.copy(bases[i])); start = null; pxPerM = null; lastCrop = null; }
+  return { update, reset };
+}
+
+/* ---------------- Camera: perspective / orthographic ---------------- */
+
+// viewer.js renders with its perspective camera only, so take over the render loop
+// and render whichever camera is active. OrbitControls works with both.
+function setupCameraSwitch({ scene, camera, renderer, controls }) {
+  const persp = camera;
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
+  let active = persp;
+
+  function fitOrtho() {
+    // Same visible height at the target as the perspective camera shows.
+    const dist = persp.position.distanceTo(controls.target);
+    const h = dist * Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+    const aspect = innerWidth / innerHeight;
+    Object.assign(ortho, { left: -h * aspect, right: h * aspect, top: h, bottom: -h, zoom: 1 });
+    ortho.updateProjectionMatrix();
+  }
+
+  function use(mode) {
+    const next = mode === 'ortho' ? ortho : persp;
+    if (next === active) return;
+    if (next === ortho) {
+      fitOrtho();
+      // Snap to the XY plane, seen from +z: that is the video camera's view.
+      // Landmarks map MediaPipe (x, y, z) -> three.js (x, -y, -z), so the image plane is XY
+      // and the video camera sits on +z looking toward -z.
+      const dist = persp.position.distanceTo(controls.target);
+      ortho.up.set(0, 1, 0);
+      ortho.position.copy(controls.target).add(new THREE.Vector3(0, 0, dist));
+      ortho.lookAt(controls.target);
+    } else {
+      next.position.copy(active.position);
+      next.quaternion.copy(active.quaternion);
+    }
+    active = next;
+    controls.object = active;
+    controls.update();
+  }
+
+  addEventListener('resize', () => {
+    const aspect = innerWidth / innerHeight, h = ortho.top;
+    ortho.left = -h * aspect; ortho.right = h * aspect;
+    ortho.updateProjectionMatrix();
+  });
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    renderer.render(scene, active);
+  });
+  const sel = document.getElementById('camMode');
+  sel.onchange = () => use(sel.value);
+  // A video can ask for a default camera (e.g. treadmill: orthographic, XY view).
+  const videoSel = document.getElementById('videoSel');
+  const applyVideoDefault = () => {
+    if (videoSel.value === 'url' || videoSel.value === 'file') return; // nothing loaded yet; loadCustomVideo sets the camera
+    const v = videoSel.options.length ? CONFIG.videos[+videoSel.value] : currentVideo; // read the dropdown: this may run before currentVideo updates
+    if (v) sel.value = v.camera || CONFIG.defaultCamera;
+    use(sel.value);
+  };
+  videoSel.addEventListener('change', applyVideoDefault);
+  applyVideoDefault();
+}
+
+/* ---------------- Main ---------------- */
+
+async function main() {
+  const viewer = createViewer(document.body, { cameraPosition: [0.6, 1.3, 5], target: [0.6, 0.9, 0] });
+  setupCameraSwitch(viewer);
+  const updateSkeleton = createLandmarkSkeleton(viewer.scene);
+  setupControls();
+  // Autoplay: start the video right away (muted, so browsers allow it).
+  video.muted = true;
+  sourceKey = currentVideo.url;
+  video.src = currentVideo.url;
+  video.play().catch(() => {
+    // If the browser still blocks it, start on the first click or key press.
+    const start = () => video.play().catch(() => {});
+    addEventListener('pointerdown', start, { once: true });
+    addEventListener('keydown', start, { once: true });
+  });
+  try {
+    status('Loading MediaPipe and model...');
+    const [landmarker, { buffer }] = await Promise.all([
+      createPoseLandmarker(),
+      loadBufferWithFallback(DEFAULTS.modelUrl, null, status),
+    ]);
+    const model = addModelToScene(viewer.scene, buffer, DEFAULTS.modelHeight);
+    const rig = createRig(model);
+    const drive = document.getElementById('drive');
+    const smooth = document.getElementById('smooth');
+    const hips = createHipTracker([model, updateSkeleton.group]); // model and MediaPipe skeleton move together
+    const hipsMode = document.getElementById('hipsMode');
+    drive.onchange = () => { if (!drive.checked) { rig.reset(); hips.reset(); } };
+    hipsMode.onchange = () => hips.reset();
+    onVideoChange = () => { rig.reset(); hips.reset(); };
+    const onPose = (world, lm, r, centered) => {
+      updateSkeleton(world);
+      if (!world || !drive.checked) return; // nobody detected: keep the last pose
+      // Centered (cached) smoothing already done: skip the rig's own lagging smoothing.
+      const err = rig.update(world, centered ? 0 : +smooth.value);
+      if (err) status(err);
+      if (hipsMode.value === 'move' && lm) hips.update(world, lm, r);
+    };
+    status('Ready (v2). Model is driven by the detected pose. Right: raw 3D landmarks.');
+    startDetectionLoop(landmarker, onPose, () => +smooth.value);
+  } catch (err) {
+    status('Error: ' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+main();
+</script>
+</body>
+</html>
