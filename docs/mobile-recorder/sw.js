@@ -1,4 +1,4 @@
-const CACHE_NAME = "camera-recorder-v2";
+const CACHE_NAME = "camera-recorder-v3";
 const ASSETS = [
   "./",
   "./index.html",

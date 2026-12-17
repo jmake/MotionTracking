@@ -1,17 +1,18 @@
 const VIDEO_ONLY_MIMES = [
+  "video/mp4;codecs=avc1.42E01E",
+  "video/mp4;codecs=avc1",
+  "video/mp4",
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",
-  "video/webm",
-  "video/mp4;codecs=avc1.42E01E",
-  "video/mp4"
+  "video/webm"
 ];
 
 const VIDEO_AUDIO_MIMES = [
+  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+  "video/mp4",
   "video/webm;codecs=vp9,opus",
   "video/webm;codecs=vp8,opus",
-  "video/webm",
-  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-  "video/mp4"
+  "video/webm"
 ];
 
 export function getSupportedMimeTypes(hasAudio = false) {
@@ -206,7 +207,7 @@ export function createVideoRecorder(stream) {
       });
       candidate.start(250);
       recorder = candidate;
-      chosenMime = candidate.mimeType || mimeType || "video/webm";
+      chosenMime = candidate.mimeType || mimeType || "";
       break;
     } catch (err) {
       lastError = err;
@@ -218,7 +219,7 @@ export function createVideoRecorder(stream) {
   }
 
   return {
-    mimeType: chosenMime,
+    mimeType: chosenMime || "default",
     pause() {
       if (recorder.state === "recording") recorder.pause();
     },
@@ -228,7 +229,8 @@ export function createVideoRecorder(stream) {
     stop() {
       return new Promise((resolve) => {
         const finalize = () => {
-          const finalMime = recorder.mimeType || chosenMime || "video/webm";
+          const chunkMime = chunks.find((c) => c.type)?.type || "";
+          const finalMime = recorder.mimeType || chunkMime || chosenMime || "video/mp4";
           const blob = chunks.length > 0 ? new Blob(chunks, { type: finalMime }) : null;
           resolve({ blob, mimeType: finalMime, ext: getFileExtension(finalMime) });
         };
